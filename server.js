@@ -8,10 +8,11 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 
 const config = require('./src/config');
-const { db, getSettings, saveSettings, parseIssue } = require('./src/db');
-const { cleanRich, safeUrl } = require('./src/sanitize');
-const { renderEmail } = require('./src/emailTemplate');
-const { startSend, usingSmtp } = require('./src/mailer');
+const { db, getSettings, saveSettings, parseIssue, logEvent, ROLES } = require('./src/db');
+const { cleanRich, safeUrl, escapeHtml } = require('./src/sanitize');
+const { renderEmail, renderNotice, approvalBanner } = require('./src/emailTemplate');
+const { startSend, sendNotice, usingSmtp } = require('./src/mailer');
+const { COVER_IDS, STORY_IDS } = require('./src/templates');
 const { convertPdf, removePages } = require('./src/pdfPages');
 const V = require('./src/views');
 
@@ -57,12 +58,25 @@ function checkCsrf(req, res, next) {
   if (t && req.session.csrf && crypto.timingSafeEqual(Buffer.from(String(t).padEnd(48).slice(0, 48)), Buffer.from(req.session.csrf))) return next();
   res.status(403).send('Invalid or expired form. Go back, reload the page and try again.');
 }
-const auth = (req, res, next) => (req.user ? next() : res.redirect('/login'));
+// Signed-out visitors are sent to the login page, then back to the page they asked for
+// (e.g. the review link in an approval email).
+const auth = (req, res, next) => {
+  if (req.user) return next();
+  if (req.method === 'GET' && !req.path.startsWith('/api/')) req.session.returnTo = req.originalUrl;
+  res.redirect('/login');
+};
 const role = (...roles) => (req, res, next) => (req.user && roles.includes(req.user.role) ? next() : res.status(403).send('You do not have permission to do that.'));
 
 function loadIssue(id) {
-  return parseIssue(db.prepare(`SELECT i.*, u.name AS published_by_name FROM issues i
-    LEFT JOIN users u ON u.id = i.published_by WHERE i.id = ?`).get(id));
+  return parseIssue(db.prepare(`SELECT i.*, u.name AS published_by_name, a.name AS approved_by_name,
+      sb.name AS submitted_by_name, sb.email AS submitted_by_email, cb.email AS created_by_email
+    FROM issues i LEFT JOIN users u ON u.id = i.published_by LEFT JOIN users a ON a.id = i.approved_by
+    LEFT JOIN users sb ON sb.id = i.submitted_by LEFT JOIN users cb ON cb.id = i.created_by WHERE i.id = ?`).get(id));
+}
+// Management approvers receive approval requests; if none is set up yet, administrators do.
+function approvers() {
+  const list = db.prepare("SELECT name, email FROM users WHERE active = 1 AND role = 'approver' ORDER BY name").all();
+  return list.length ? list : db.prepare("SELECT name, email FROM users WHERE active = 1 AND role = 'admin' ORDER BY name").all();
 }
 
 const upload = multer({
@@ -103,10 +117,11 @@ app.post('/login', (req, res) => {
   if (!u || !bcrypt.compareSync(String(req.body.password || ''), u.password_hash)) {
     return res.status(401).page(V.loginPage, { flash: { type: 'error', msg: 'Incorrect email or password.' }, email: req.body.email });
   }
+  const back = req.session.returnTo;
   req.session.regenerate(() => {
     req.session.userId = u.id;
     req.session.csrf = crypto.randomBytes(24).toString('hex');
-    res.redirect('/');
+    res.redirect(typeof back === 'string' && /^\/(?!\/)/.test(back) ? back : '/');
   });
 });
 app.post('/logout', (req, res) => req.session.destroy(() => res.redirect('/login')));
@@ -122,12 +137,14 @@ app.post('/account/password', auth, (req, res) => {
 
 // ---- issues ----------------------------------------------------------------
 app.get('/', auth, (req, res) => {
-  const issues = db.prepare(`SELECT i.id, i.year, i.quarter, i.title, i.status, i.updated_at, i.published_at, u.name AS updated_by_name
-    FROM issues i LEFT JOIN users u ON u.id = i.updated_by ORDER BY i.year DESC, i.quarter DESC`).all();
+  const issues = db.prepare(`SELECT i.id, i.year, i.quarter, i.title, i.status, i.updated_at, i.published_at, i.submitted_at, i.approved_at,
+      u.name AS updated_by_name, sb.name AS submitted_by_name, a.name AS approved_by_name
+    FROM issues i LEFT JOIN users u ON u.id = i.updated_by LEFT JOIN users sb ON sb.id = i.submitted_by
+    LEFT JOIN users a ON a.id = i.approved_by ORDER BY i.year DESC, i.quarter DESC`).all();
   res.page(V.dashboard, { issues, settings: getSettings() });
 });
 
-app.post('/issues', auth, (req, res, next) => pdfUpload.single('pdf')(req, res, (err) => {
+app.post('/issues', auth, role('admin', 'editor'), (req, res, next) => pdfUpload.single('pdf')(req, res, (err) => {
   if (err) { flash(req, 'error', err.code === 'LIMIT_FILE_SIZE' ? 'The PDF must be under 25 MB.' : 'Upload failed.'); return res.redirect('/'); }
   next();
 }), checkCsrf, async (req, res) => {
@@ -144,16 +161,19 @@ app.post('/issues', auth, (req, res, next) => pdfUpload.single('pdf')(req, res, 
   const existing = db.prepare('SELECT id FROM issues WHERE year = ? AND quarter = ?').get(year, quarter);
   if (existing) { dropPdf(); flash(req, 'error', `Q${quarter} ${year} already has content — opened it for you. Add the PDF in the editor.`); return res.redirect(`/issues/${existing.id}`); }
   const slug = `${year}-q${quarter}`;
+  // Empty starter stories (hidden from the email until filled in); editors change or remove them.
   const starter = [
     { layout: 'standard', kicker: 'Business update', heading: '', body_html: '' },
-    { layout: 'side', kicker: 'People', heading: '', body_html: '' },
+    { layout: 'spotlight', kicker: 'Employee spotlight', heading: '', body_html: '' },
+    { layout: 'event', kicker: 'Save the date', heading: '', body_html: '' },
     { layout: 'highlight', kicker: 'Reminder', heading: '', body_html: '' },
-    { layout: 'quote', kicker: '', heading: '', body_html: '' },
   ];
-  const r = db.prepare(`INSERT INTO issues (year, quarter, slug, title, sections_json, created_by, updated_by, pdf_url, pdf_name, pdf_size, pdf_pages_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(year, quarter, slug, title, JSON.stringify(pdf ? [] : starter), req.user.id, req.user.id,
+  const coverTemplate = COVER_IDS.includes(req.body.cover_template) ? req.body.cover_template : 'classic';
+  const r = db.prepare(`INSERT INTO issues (year, quarter, slug, title, sections_json, cover_template, created_by, updated_by, pdf_url, pdf_name, pdf_size, pdf_pages_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(year, quarter, slug, title, JSON.stringify(pdf ? [] : starter), coverTemplate, req.user.id, req.user.id,
       pdf ? pdf.url : '', pdf ? pdf.name : '', pdf ? pdf.size : 0, JSON.stringify(pdf ? pdf.pages : []));
+  logEvent(r.lastInsertRowid, req.user.id, 'created');
   if (pdf) flash(req, 'ok', `Content created from "${pdf.name}": its ${pdf.pages.length} page(s) will appear inside the email. Check the preview, or add more below.`);
   res.redirect(`/issues/${r.lastInsertRowid}/edit`);
 });
@@ -164,27 +184,33 @@ app.get('/issues/:id', auth, (req, res) => {
   const sends = db.prepare(`SELECT s.*, u.name AS sent_by_name FROM sends s LEFT JOIN users u ON u.id = s.sent_by
     WHERE s.issue_id = ? ORDER BY s.id DESC LIMIT 50`).all(issue.id);
   const recipientCount = db.prepare('SELECT COUNT(*) AS n FROM recipients WHERE active = 1').get().n;
-  res.page(V.issuePage, { issue, sends, settings: getSettings(), usingSmtp, recipientCount });
+  const events = db.prepare(`SELECT e.*, u.name AS user_name FROM issue_events e LEFT JOIN users u ON u.id = e.user_id
+    WHERE e.issue_id = ? ORDER BY e.id DESC`).all(issue.id);
+  res.page(V.issuePage, { issue, sends, events, approvers: approvers(), settings: getSettings(), usingSmtp, recipientCount });
 });
 
 app.get('/issues/:id/edit', auth, (req, res) => {
   const issue = loadIssue(req.params.id);
   if (!issue) return res.status(404).send('Not found');
-  if (!V.can.edit(req.user, issue)) { flash(req, 'error', 'Published issues are locked.'); return res.redirect(`/issues/${issue.id}`); }
+  if (!V.can.edit(req.user, issue)) { flash(req, 'error', V.lockReason(req.user, issue)); return res.redirect(`/issues/${issue.id}`); }
   res.page(V.editorPage, { issue });
 });
 
 app.post('/issues/:id', auth, (req, res) => {
   const issue = loadIssue(req.params.id);
   if (!issue) return res.status(404).send('Not found');
-  if (!V.can.edit(req.user, issue)) return res.status(403).send('Published issues are locked.');
+  if (!V.can.edit(req.user, issue)) { flash(req, 'error', V.lockReason(req.user, issue)); return res.redirect(`/issues/${issue.id}`); }
   let p;
   try { p = JSON.parse(req.body.payload || '{}'); } catch { return res.status(400).send('Bad payload'); }
   const str = (v, n) => String(v ?? '').trim().slice(0, n);
   const sections = (Array.isArray(p.sections) ? p.sections : []).slice(0, 30).map((s) => ({
-    layout: ['standard', 'side', 'highlight', 'quote'].includes(s.layout) ? s.layout : 'standard',
+    layout: STORY_IDS.includes(s.layout) ? s.layout : 'standard',
     kicker: str(s.kicker, 40),
     heading: str(s.heading, 200),
+    subheading: str(s.subheading, 120),
+    event_date: /^\d{4}-\d{2}-\d{2}$/.test(s.event_date || '') ? s.event_date : '',
+    event_time: str(s.event_time, 60),
+    event_location: str(s.event_location, 120),
     image: safeUrl(s.image),
     image_alt: str(s.image_alt, 200),
     body_html: cleanRich(s.body_html),
@@ -196,11 +222,25 @@ app.post('/issues/:id', auth, (req, res) => {
   const pages = pdfUrl && Array.isArray(p.pdf_pages) ? p.pdf_pages.slice(0, 30)
     .filter((pg) => /^\/uploads\/[\w-]+\.jpg$/.test(pg && pg.url))
     .map((pg) => ({ url: pg.url, width: Math.max(1, Number(pg.width) || 1200), height: Math.max(1, Number(pg.height) || 1600), text: str(pg.text, 4000) })) : [];
-  db.prepare(`UPDATE issues SET title = ?, subtitle = ?, hero_image = ?, intro_html = ?, sections_json = ?,
-    pdf_url = ?, pdf_name = ?, pdf_size = ?, pdf_pages_json = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
+  const c = p.cover || {};
+  const cover = {
+    leader_label: str(c.leader_label, 60), leader_name: str(c.leader_name, 100), leader_role: str(c.leader_role, 120),
+    leader_photo: safeUrl(c.leader_photo), leader_message: String(c.leader_message ?? '').replace(/\r/g, '').trim().slice(0, 3000),
+  };
+  // Changing approved content withdraws the approval: management must approve the new version.
+  const reopen = issue.status === 'approved';
+  db.prepare(`UPDATE issues SET title = ?, subtitle = ?, hero_image = ?, intro_html = ?, sections_json = ?, cover_template = ?, cover_json = ?,
+    pdf_url = ?, pdf_name = ?, pdf_size = ?, pdf_pages_json = ?, updated_by = ?, updated_at = datetime('now')
+    ${reopen ? ", status = 'draft', approved_by = NULL, approved_at = NULL" : ''} WHERE id = ?`)
     .run(str(p.title, 200) || issue.title, str(p.subtitle, 300), safeUrl(p.hero_image), cleanRich(p.intro_html), JSON.stringify(sections),
+      COVER_IDS.includes(p.cover_template) ? p.cover_template : 'classic', JSON.stringify(cover),
       pdfUrl, pdfUrl ? str(p.pdf_name, 120) || 'document.pdf' : '', pdfUrl ? Math.max(0, Number(p.pdf_size) || 0) : 0,
       JSON.stringify(pages), req.user.id, issue.id);
+  if (reopen) {
+    logEvent(issue.id, req.user.id, 'reopened', 'Edited after approval');
+    flash(req, 'ok', 'Saved. Because the approved content changed, it is back in draft: send it for approval again.');
+    return res.redirect(req.body.next === 'preview' ? `/issues/${issue.id}` : `/issues/${issue.id}/edit`);
+  }
   if (req.body.next === 'preview') return res.redirect(`/issues/${issue.id}`);
   flash(req, 'ok', 'Saved.');
   res.redirect(`/issues/${issue.id}/edit`);
@@ -212,18 +252,95 @@ app.get('/issues/:id/preview', auth, (req, res) => {
   res.send(renderEmail(issue, getSettings(), { recipient: req.user.email }));
 });
 
-app.post('/issues/:id/status', auth, (req, res) => {
+// ---- approval workflow ------------------------------------------------------
+// Editor: send for approval (or withdraw it). Management approver: approve or request changes.
+// Each step is a conditional update on the current status, so two people acting at once cannot
+// both succeed, and each step is written to the issue's approval history.
+const issueLabel = (issue) => `Q${issue.quarter} ${issue.year}: ${issue.title}`;
+const portalUrl = (p) => `${config.publicUrl}${p}`;
+
+function notifyApprovers(issue, submitter, comment) {
+  const settings = getSettings();
+  const list = approvers();
+  const banner = approvalBanner(settings, {
+    heading: 'Approval needed',
+    lines: [
+      `<strong>${escapeHtml(submitter.name)}</strong> has sent <strong>${escapeHtml(issueLabel(issue))}</strong> for your approval.`,
+      'Review it, then approve it or request changes in the portal. Below is exactly what employees will receive.',
+    ],
+    comment, commentBy: comment ? `Note from ${submitter.name}` : '',
+    buttonLabel: 'Review & approve', buttonUrl: portalUrl(`/issues/${issue.id}`),
+    note: 'Preview only: not yet sent to employees',
+  });
+  const html = renderEmail(issue, settings, { banner });
+  const text = [`Approval needed: ${issueLabel(issue)}`, '', `${submitter.name} has sent this content for your approval.`,
+    comment ? `Note: ${comment}` : '', '', `Review and approve: ${portalUrl(`/issues/${issue.id}`)}`].filter((l) => l !== null).join('\n');
+  sendNotice(list.map((u) => u.email), { subject: `Approval needed: ${settings.newsletter_name} ${issueLabel(issue)}`, html, text });
+  return list;
+}
+
+function notifyEditor(issue, approver, decision, comment) {
+  const settings = getSettings();
+  const approved = decision === 'approved';
+  const opts = approved ? {
+    heading: 'Approved: ready to publish',
+    lines: [`<strong>${escapeHtml(approver.name)}</strong> approved <strong>${escapeHtml(issueLabel(issue))}</strong>.`,
+      'You can now publish it to all employees from the portal.'],
+    buttonLabel: 'Open and publish', buttonUrl: portalUrl(`/issues/${issue.id}`),
+  } : {
+    heading: 'Changes requested',
+    lines: [`<strong>${escapeHtml(approver.name)}</strong> asked for changes to <strong>${escapeHtml(issueLabel(issue))}</strong>.`,
+      'Make the changes, then send it for approval again.'],
+    buttonLabel: 'Open the editor', buttonUrl: portalUrl(`/issues/${issue.id}/edit`),
+  };
+  const html = renderNotice(settings, { ...opts, comment, commentBy: comment ? `Comment from ${approver.name}` : '' });
+  const text = [opts.heading, '', `${approver.name}: ${issueLabel(issue)}`, comment ? `Comment: ${comment}` : '', '', opts.buttonUrl].join('\n');
+  sendNotice([issue.submitted_by_email, issue.created_by_email], {
+    subject: `${approved ? 'Approved' : 'Changes requested'}: ${settings.newsletter_name} ${issueLabel(issue)}`, html, text,
+  });
+}
+
+app.post('/issues/:id/workflow', auth, (req, res) => {
   const issue = loadIssue(req.params.id);
-  const to = req.body.status;
-  if (!issue || issue.status === 'published' || !['draft', 'in_review'].includes(to)) return res.status(400).send('Not allowed');
-  db.prepare("UPDATE issues SET status = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?").run(to, req.user.id, issue.id);
-  flash(req, 'ok', to === 'in_review' ? 'Submitted for review. A Publisher can now publish it.' : 'Returned to draft.');
-  res.redirect(`/issues/${issue.id}`);
+  if (!issue) return res.status(404).send('Not found');
+  const action = String(req.body.action || '');
+  const comment = String(req.body.comment || '').trim().slice(0, 2000);
+  const back = () => res.redirect(`/issues/${issue.id}`);
+  const move = (from, sql, ...args) => db.prepare(`UPDATE issues SET ${sql}, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => '?').join(',')})`)
+    .run(...args, issue.id, ...from).changes;
+
+  if (action === 'submit' && V.can.submit(req.user, issue)) {
+    if (!move(['draft', 'changes_requested'], "status = 'in_review', submitted_by = ?, submitted_at = datetime('now')", req.user.id)) return back();
+    logEvent(issue.id, req.user.id, 'submitted', comment);
+    const list = notifyApprovers({ ...issue, status: 'in_review' }, req.user, comment);
+    flash(req, 'ok', `Sent for approval to ${list.map((u) => u.name).join(', ') || 'management'}. They have been notified by email.`);
+    return back();
+  }
+  if (action === 'withdraw' && V.can.withdraw(req.user, issue)) {
+    if (move(['in_review'], "status = 'draft'")) { logEvent(issue.id, req.user.id, 'withdrawn', comment); flash(req, 'ok', 'Approval request withdrawn. The content is back in draft.'); }
+    return back();
+  }
+  if (action === 'approve' && V.can.approve(req.user, issue)) {
+    if (!move(['in_review'], "status = 'approved', approved_by = ?, approved_at = datetime('now')", req.user.id)) return back();
+    logEvent(issue.id, req.user.id, 'approved', comment);
+    notifyEditor(issue, req.user, 'approved', comment);
+    flash(req, 'ok', 'Approved. The editor has been notified and can now publish it.');
+    return back();
+  }
+  if (action === 'request_changes' && V.can.approve(req.user, issue)) {
+    if (!comment) { flash(req, 'error', 'Write a comment so the editor knows what to change.'); return back(); }
+    if (!move(['in_review'], "status = 'changes_requested'")) return back();
+    logEvent(issue.id, req.user.id, 'changes_requested', comment);
+    notifyEditor(issue, req.user, 'changes_requested', comment);
+    flash(req, 'ok', 'Changes requested. The editor has been notified with your comment.');
+    return back();
+  }
+  res.status(403).send('You cannot do that at this stage.');
 });
 
-app.post('/issues/:id/delete', auth, role('admin', 'publisher'), (req, res) => {
+app.post('/issues/:id/delete', auth, (req, res) => {
   const issue = loadIssue(req.params.id);
-  if (!issue || issue.status !== 'draft') return res.status(400).send('Only drafts can be deleted.');
+  if (!issue || !V.can.remove(req.user, issue)) return res.status(400).send('Only drafts can be deleted.');
   db.prepare('DELETE FROM issues WHERE id = ?').run(issue.id);
   flash(req, 'ok', 'Draft deleted.'); res.redirect('/');
 });
@@ -243,26 +360,31 @@ function publishAndSend(req, res, resend) {
   if (!issue) return res.status(404).send('Not found');
   if (!resend) {
     if (issue.status === 'published') { flash(req, 'error', 'Already published.'); return res.redirect(`/issues/${issue.id}`); }
+    if (!V.can.publish(req.user, issue)) { flash(req, 'error', 'Only content approved by management can be published.'); return res.redirect(`/issues/${issue.id}`); }
     if (req.body.confirm !== 'yes') { flash(req, 'error', 'Tick the confirmation box to publish.'); return res.redirect(`/issues/${issue.id}`); }
-    // Guard against double-clicks: only one request can move the issue to published.
-    const r = db.prepare("UPDATE issues SET status = 'published', published_at = datetime('now'), published_by = ? WHERE id = ? AND status != 'published'")
+    // Only approved content is published, and only one request can do it (guards against double-clicks).
+    const r = db.prepare("UPDATE issues SET status = 'published', published_at = datetime('now'), published_by = ? WHERE id = ? AND status = 'approved'")
       .run(req.user.id, issue.id);
     if (!r.changes) return res.redirect(`/issues/${issue.id}`);
-  } else if (issue.status !== 'published') return res.status(400).send('Not published yet');
+    logEvent(issue.id, req.user.id, 'published');
+  } else {
+    if (issue.status !== 'published') return res.status(400).send('Not published yet');
+    logEvent(issue.id, req.user.id, 'resent');
+  }
   const { total } = startSend(issue.id, 'publish', req.user.id);
   flash(req, total ? 'ok' : 'error', total
     ? `${resend ? 'Re-sending' : 'Published. Sending'} to ${total} address(es) — progress is shown in Send history.`
     : 'Published, but there are no recipients configured. Check Settings / Recipients, then use Re-send.');
   res.redirect(`/issues/${issue.id}`);
 }
-app.post('/issues/:id/publish', auth, role('admin', 'publisher'), (req, res) => publishAndSend(req, res, false));
-app.post('/issues/:id/resend', auth, role('admin', 'publisher'), (req, res) => publishAndSend(req, res, true));
+app.post('/issues/:id/publish', auth, role('admin', 'editor'), (req, res) => publishAndSend(req, res, false));
+app.post('/issues/:id/resend', auth, role('admin', 'editor'), (req, res) => publishAndSend(req, res, true));
 
 app.get('/issues/:id/sends.json', auth, (req, res) => {
   res.json(db.prepare('SELECT id, status, total, sent, failed FROM sends WHERE issue_id = ? ORDER BY id DESC LIMIT 50').all(req.params.id));
 });
 
-app.post('/api/upload-pdf', auth, (req, res, next) => pdfUpload.single('file')(req, res, (err) => {
+app.post('/api/upload-pdf', auth, role('admin', 'editor'), (req, res, next) => pdfUpload.single('file')(req, res, (err) => {
   if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The PDF must be under 25 MB.' : 'Upload failed.' });
   next();
 }), checkCsrf, async (req, res) => {
@@ -273,7 +395,7 @@ app.post('/api/upload-pdf', auth, (req, res, next) => pdfUpload.single('file')(r
   res.json(pdf);
 });
 
-app.post('/api/upload', auth, upload.single('file'), checkCsrf, (req, res) => {
+app.post('/api/upload', auth, role('admin', 'editor'), upload.single('file'), checkCsrf, (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Upload a JPG, PNG, GIF or WebP image under 5 MB.' });
   res.json({ url: `/uploads/${req.file.filename}` });
 });
@@ -284,7 +406,7 @@ app.get('/admin/users', auth, role('admin'), (req, res) => {
 });
 app.post('/admin/users', auth, role('admin'), (req, res) => {
   const { name, email, password } = req.body;
-  const r = ['admin', 'publisher', 'editor'].includes(req.body.role) ? req.body.role : 'editor';
+  const r = ROLES.includes(req.body.role) ? req.body.role : 'editor';
   if (!name || !email || String(password || '').length < 8) { flash(req, 'error', 'Name, email and an 8+ character password are required.'); return res.redirect('/admin/users'); }
   try {
     db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)').run(name.trim(), email.trim(), bcrypt.hashSync(password, 10), r);
@@ -294,7 +416,7 @@ app.post('/admin/users', auth, role('admin'), (req, res) => {
 });
 app.post('/admin/users/:id', auth, role('admin'), (req, res) => {
   const id = Number(req.params.id);
-  const r = ['admin', 'publisher', 'editor'].includes(req.body.role) ? req.body.role : 'editor';
+  const r = ROLES.includes(req.body.role) ? req.body.role : 'editor';
   const active = req.body.active === '1' ? 1 : 0;
   if (id === req.user.id && (r !== 'admin' || !active)) { flash(req, 'error', 'You cannot remove your own admin access.'); return res.redirect('/admin/users'); }
   db.prepare('UPDATE users SET role = ?, active = ? WHERE id = ?').run(r, active, id);
@@ -346,6 +468,7 @@ app.post('/admin/settings', auth, role('admin'), (req, res) => {
   const b = { ...req.body };
   delete b._csrf;
   b.logo_url = safeUrl(b.logo_url);
+  if (b.logo_dark_url !== undefined) b.logo_dark_url = safeUrl(b.logo_dark_url);
   for (const k of ['website_url', 'facebook_url', 'linkedin_url', 'instagram_url', 'x_url']) if (b[k] !== undefined) b[k] = safeUrl(b[k]);
   if (b.contact_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.contact_email)) delete b.contact_email;
   if (!/^#[0-9a-f]{6}$/i.test(b.brand_color || '')) delete b.brand_color;

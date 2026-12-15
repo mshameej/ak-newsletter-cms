@@ -56,13 +56,29 @@ function embedLocalImages(html) {
   return { html: out, attachments };
 }
 
+const fromHeader = (settings) => {
+  const fromAddr = (config.mailFrom.match(/<([^>]+)>/) || [null, config.mailFrom])[1];
+  return settings.from_name ? { name: settings.from_name, address: fromAddr } : config.mailFrom;
+};
+
+// Workflow emails to CMS users (approval requests and decisions). Runs in the background:
+// a failure is logged and never blocks the action that triggered it.
+function sendNotice(addresses, { subject, html, text }) {
+  const settings = getSettings();
+  const list = [...new Set(addresses.filter(Boolean).map((a) => a.toLowerCase()))];
+  return Promise.all(list.map((addr) => deliver({
+    from: fromHeader(settings), to: addr, subject,
+    html: html.split(RECIPIENT_TOKEN).join(escapeHtml(addr)),
+    text: text.split(RECIPIENT_TOKEN).join(addr),
+  }).catch((err) => console.error(`[notice] ${addr}: ${err.message}`))));
+}
+
 function buildMessage(issue, settings) {
   let html = renderEmail(issue, settings);
   let attachments = [];
   if (config.embedImages) ({ html, attachments } = embedLocalImages(html));
-  const fromAddr = (config.mailFrom.match(/<([^>]+)>/) || [null, config.mailFrom])[1];
   return {
-    from: settings.from_name ? { name: settings.from_name, address: fromAddr } : config.mailFrom,
+    from: fromHeader(settings),
     replyTo: settings.reply_to || undefined,
     subject: `${settings.newsletter_name} | Q${issue.quarter} ${issue.year}: ${issue.title}`,
     html,
@@ -127,4 +143,4 @@ function startSend(issueId, kind, userId, testAddresses = []) {
   return { sendId, total: recipients.length };
 }
 
-module.exports = { startSend, usingSmtp, buildMessage };
+module.exports = { startSend, sendNotice, usingSmtp, buildMessage };

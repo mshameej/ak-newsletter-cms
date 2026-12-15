@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { escapeHtml: e } = require('./sanitize');
+const { COVER_TEMPLATES, STORY_TEMPLATES } = require('./templates');
 
 // Cache-busting: asset URLs change whenever the files change, so browsers never show an old version.
 const assetVersion = crypto.createHash('md5').update(['css/app.css', 'js/app.js', 'js/editor.js']
@@ -10,13 +11,38 @@ const assetVersion = crypto.createHash('md5').update(['css/app.css', 'js/app.js'
 const asset = (p) => `/static/${p}?v=${assetVersion}`;
 const LOGO = '/static/img/ak-logo-crimson.png';
 
-const ROLE_LABEL = { admin: 'Administrator', publisher: 'Publisher', editor: 'Editor' };
-const STATUS_LABEL = { draft: 'Draft', in_review: 'In review', published: 'Published' };
+const ROLE_LABEL = { editor: 'Editor', approver: 'Management (Approver)', admin: 'Administrator' };
+const STATUS_LABEL = { draft: 'Draft', in_review: 'Awaiting approval', changes_requested: 'Changes requested', approved: 'Approved', published: 'Published' };
+// Who may do what at each stage of the workflow.
+const writer = (u) => ['admin', 'editor'].includes(u.role);
 const can = {
-  edit: (u, issue) => issue.status !== 'published' && ['admin', 'publisher', 'editor'].includes(u.role),
-  publish: (u) => ['admin', 'publisher'].includes(u.role),
+  create: (u) => writer(u),
+  edit: (u, i) => writer(u) && ['draft', 'changes_requested', 'approved'].includes(i.status),
+  submit: (u, i) => writer(u) && ['draft', 'changes_requested'].includes(i.status),
+  withdraw: (u, i) => writer(u) && i.status === 'in_review',
+  approve: (u, i) => ['admin', 'approver'].includes(u.role) && i.status === 'in_review',
+  publish: (u, i) => writer(u) && i.status === 'approved',
+  resend: (u, i) => writer(u) && i.status === 'published',
+  remove: (u, i) => writer(u) && ['draft', 'changes_requested'].includes(i.status),
   admin: (u) => u.role === 'admin',
 };
+function lockReason(u, i) {
+  if (!writer(u)) return 'Only editors can change content. Review it here and approve it or request changes.';
+  if (i.status === 'in_review') return 'This content is waiting for approval. Withdraw the approval request to make changes.';
+  return 'Published content is locked.';
+}
+const EVENT_LABEL = {
+  created: 'Created', submitted: 'Sent for approval', withdrawn: 'Withdrew the approval request', approved: 'Approved',
+  changes_requested: 'Requested changes', reopened: 'Edited after approval: approval cleared', published: 'Published to all employees',
+  resent: 'Re-sent to all employees',
+};
+// Draft -> Awaiting approval -> Approved -> Published, with the current step highlighted.
+function stepper(status) {
+  const steps = [['draft', 'Draft'], ['in_review', 'Management approval'], ['approved', 'Approved'], ['published', 'Published']];
+  const at = { draft: 0, changes_requested: 0, in_review: 1, approved: 2, published: 3 }[status];
+  return `<ol class="stepper">${steps.map(([, label], i) => `<li class="${i < at ? 'done' : i === at ? 'current' : ''}">
+    <span class="dot">${i < at ? '✓' : i + 1}</span><span>${i === 0 && status === 'changes_requested' ? 'Changes requested' : label}</span></li>`).join('')}</ol>`;
+}
 
 function layout({ title, user, csrf, flash, body, wide = false }) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -77,52 +103,97 @@ function dashboard({ user, csrf, flash, issues, settings }) {
     <td><strong>Q${i.quarter} ${i.year}</strong></td>
     <td><a href="/issues/${i.id}">${e(i.title)}</a></td>
     <td>${statusPill(i.status)}</td>
-    <td>${e(i.updated_at)} UTC<br><span class="muted">${e(i.updated_by_name || '')}</span></td>
-    <td>${i.published_at ? e(i.published_at) + ' UTC' : '—'}</td>
+    <td class="nowrap">${e(shortDate(i.updated_at))}<br><span class="muted">${e(i.updated_by_name || '')}</span></td>
+    <td class="nowrap">${i.published_at ? e(shortDate(i.published_at)) : '—'}</td>
     <td class="right">${can.edit(user, i) ? `<a class="btn small" href="/issues/${i.id}/edit">Edit</a>` : ''} <a class="btn small" href="/issues/${i.id}">Open</a></td>
   </tr>`).join('');
-  return layout({ title: 'Issues', user, csrf, flash, body: `
+
+  // What needs this person's attention now.
+  const todo = [];
+  for (const i of issues) {
+    if (can.approve(user, i)) todo.push([i, `Sent by ${i.submitted_by_name || 'an editor'} on ${shortDate(i.submitted_at)}`, 'Review &amp; approve', 'primary']);
+    else if (can.publish(user, i)) todo.push([i, `Approved by ${i.approved_by_name || 'management'} on ${shortDate(i.approved_at)}`, 'Publish', 'primary']);
+    else if (writer(user) && i.status === 'changes_requested') todo.push([i, 'Management asked for changes', 'See comments', '']);
+  }
+  const todoCard = todo.length ? `<div class="card attention">
+    <h2>Needs your attention <span class="count">${todo.length}</span></h2>
+    ${todo.map(([i, note, label, cls]) => `<div class="todo">
+      <div>${statusPill(i.status)} <strong>Q${i.quarter} ${i.year}: ${e(i.title)}</strong><div class="muted small">${e(note)}</div></div>
+      <a class="btn ${cls}" href="/issues/${i.id}">${label}</a></div>`).join('')}
+  </div>` : '';
+
+  return layout({ title: 'Content', user, csrf, flash, body: `
   <div class="page-head"><h1>${e(settings.newsletter_name)} — quarterly content</h1></div>
-  <div class="card">
+  ${todoCard}
+  ${can.create(user) ? `<div class="card">
     <h2>Create quarterly content</h2>
     <form method="post" action="/issues" enctype="multipart/form-data" class="row">${hidden(csrf)}
       <label>Quarter<select name="quarter">${[1, 2, 3, 4].map((q) => `<option value="${q}" ${q === curQ ? 'selected' : ''}>Q${q}</option>`).join('')}</select></label>
       <label>Year<select name="year">${years.map((y) => `<option ${y === now.getFullYear() ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
       <label class="grow">Working title<input name="title" placeholder="e.g. A record quarter for our teams" required></label>
+      <label>Cover template<select name="cover_template">${COVER_TEMPLATES.map((t) => `<option value="${t.id}">${e(t.name)}</option>`).join('')}</select></label>
       <label>Or upload a PDF <span class="muted">(optional, max 25 MB)</span><input type="file" name="pdf" accept="application/pdf,.pdf" class="file-input"></label>
       <button class="btn primary">Create content</button>
     </form>
-  </div>
+    <p class="muted small flow-note">Workflow: the editor creates the content → sends it for approval → management previews and approves (or asks for changes) → the editor publishes it to all employees.</p>
+  </div>` : ''}
   <div class="card">
     <table class="table"><thead><tr><th>Quarter</th><th>Title</th><th>Status</th><th>Last updated</th><th>Published</th><th></th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="6" class="muted">No content yet. Create the first one above.</td></tr>'}</tbody></table>
+    <tbody>${rows || `<tr><td colspan="6" class="muted">No content yet.${can.create(user) ? ' Create the first one above.' : ''}</td></tr>`}</tbody></table>
   </div>` });
 }
+
+const tplImg = (kind, id) => `/static/img/templates/${kind}-${id}.jpg`;
 
 function editorPage({ user, csrf, flash, issue }) {
   const data = {
     title: issue.title, subtitle: issue.subtitle, hero_image: issue.hero_image,
     intro_html: issue.intro_html, sections: issue.sections,
+    cover_template: issue.cover_template || 'classic', cover: issue.cover || {},
     pdf_url: issue.pdf_url, pdf_name: issue.pdf_name, pdf_size: issue.pdf_size, pdf_pages: issue.pdf_pages,
+    story_templates: STORY_TEMPLATES.map(({ id, name, fields }) => ({ id, name, fields, thumb: tplImg('story', id) })),
   };
   return layout({ title: `Edit Q${issue.quarter} ${issue.year}`, user, csrf, flash, wide: true, body: `
   <div class="page-head">
     <h1>Q${issue.quarter} ${issue.year} ${statusPill(issue.status)}</h1>
-    <div><a class="btn" href="/issues/${issue.id}">Back to issue</a></div>
+    <div><a class="btn" href="/issues/${issue.id}">Back to content page</a></div>
   </div>
+  ${stepper(issue.status)}
+  ${issue.status === 'approved' ? '<div class="flash warn-flash">This content is approved. If you save changes, the approval is cleared and it must be sent for approval again.</div>' : ''}
   <form id="issue-form" method="post" action="/issues/${issue.id}">${hidden(csrf)}
     <input type="hidden" name="payload" id="payload">
     <div class="editor-grid">
       <div>
         <div class="card">
           <h2>Cover</h2>
+          <p class="muted small">Choose a cover template, then fill in the details.</p>
+          <div class="tpl-grid" id="cover-tpls">
+            ${COVER_TEMPLATES.map((t) => `<label class="tpl">
+              <input type="radio" name="cover_tpl" value="${t.id}">
+              <img src="${tplImg('cover', t.id)}" alt="" loading="lazy">
+              <span class="tpl-name">${e(t.name)}</span><span class="tpl-desc">${e(t.desc)}</span>
+            </label>`).join('')}
+          </div>
           <label>Headline<input id="f-title" required maxlength="200"></label>
           <label>Sub-headline <span class="muted">(also used as the inbox preview text)</span><input id="f-subtitle" maxlength="300"></label>
           <div class="image-field" data-target="f-hero">
-            <label>Cover image <span class="muted">(recommended 1200×500)</span><input id="f-hero" placeholder="Upload or paste an image URL"></label>
+            <label>Cover image <span class="muted" id="hero-hint">(recommended 1200×500)</span><input id="f-hero" placeholder="Upload or paste an image URL"></label>
             <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt="">
           </div>
-          <label>Introduction / message from leadership</label>
+          <div id="leader-fields" class="sub-card" hidden>
+            <h3>Leadership message</h3>
+            <div class="row">
+              <label class="grow">Name<input id="f-leader-name" maxlength="100" placeholder="e.g. Mohammed Al Abdul Karim"></label>
+              <label class="grow">Title<input id="f-leader-role" maxlength="120" placeholder="e.g. Chief Executive Officer"></label>
+            </div>
+            <div class="image-field" data-target="f-leader-photo">
+              <label>Photo <span class="muted">(square headshot)</span><input id="f-leader-photo" placeholder="Upload or paste an image URL"></label>
+              <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt="">
+            </div>
+            <label>Heading above the message<input id="f-leader-label" maxlength="60" placeholder="A message from leadership"></label>
+            <label>Message <span class="muted">(leave an empty line between paragraphs)</span><textarea id="f-leader-message" rows="6" maxlength="3000"></textarea></label>
+          </div>
+          <label>Introduction <span class="muted">(optional, shown under the cover)</span></label>
           <div class="rte" id="f-intro"></div>
         </div>
         <div class="card">
@@ -135,6 +206,14 @@ function editorPage({ user, csrf, flash, issue }) {
         <div class="card">
           <div class="page-head"><h2>Stories</h2>
             <button type="button" class="btn" id="add-section">+ Add story</button></div>
+          <div id="story-picker" class="story-picker" hidden>
+            <p class="muted small">Choose a template for the new story:</p>
+            <div class="tpl-grid">
+              ${STORY_TEMPLATES.map((t) => `<button type="button" class="tpl" data-layout="${t.id}">
+                <img src="${tplImg('story', t.id)}" alt="" loading="lazy">
+                <span class="tpl-name">${e(t.name)}</span><span class="tpl-desc">${e(t.desc)}</span></button>`).join('')}
+            </div>
+          </div>
           <div id="sections"></div>
         </div>
       </div>
@@ -142,15 +221,12 @@ function editorPage({ user, csrf, flash, issue }) {
         <div class="card">
           <button class="btn primary block" name="next" value="stay">Save draft</button>
           <button class="btn block" name="next" value="preview">Save &amp; preview email</button>
-          <p class="muted small">Saving does not send anything. Publishing is done from the issue page by a Publisher.</p>
+          <p class="muted small">Saving does not send anything. When the content is ready, open the preview and <strong>send it for approval</strong>. Management approves it, then you publish it.</p>
         </div>
         <div class="card small">
-          <h3>Story layouts</h3>
-          <p><strong>Standard</strong> – a card with a full-width photo on top.</p>
-          <p><strong>Image beside text</strong> – compact card; stacks on mobile.</p>
-          <p><strong>Highlight</strong> – dark card in the brand colour for big news, reminders or key numbers.</p>
-          <p><strong>Quote</strong> – a pull quote. Text = the quote, Heading = the person's name, Label = their role, Image = optional headshot.</p>
-          <p>Stories with a heading are listed automatically under "In this issue".</p>
+          <h3>Story templates</h3>
+          ${STORY_TEMPLATES.map((t) => `<p><strong>${e(t.name)}</strong>: ${e(t.desc)}</p>`).join('')}
+          <p>Stories with a heading are listed automatically under "In this issue". Empty stories are not shown.</p>
         </div>
       </aside>
     </div>
@@ -158,21 +234,30 @@ function editorPage({ user, csrf, flash, issue }) {
   <template id="section-tpl">
     <div class="section-card">
       <div class="section-tools">
+        <img class="s-tpl-thumb" alt="">
         <span class="handle">Story <span class="num"></span></span>
-        <select class="s-layout"><option value="standard">Standard</option><option value="side">Image beside text</option><option value="highlight">Highlight (dark card)</option><option value="quote">Quote</option></select>
+        <select class="s-layout" title="Story template">${STORY_TEMPLATES.map((t) => `<option value="${t.id}">${e(t.name)}</option>`).join('')}</select>
         <button type="button" class="btn small s-up" title="Move up">↑</button>
         <button type="button" class="btn small s-down" title="Move down">↓</button>
         <button type="button" class="btn small danger s-del">Remove</button>
       </div>
-      <div class="row"><label>Label <span class="muted">(e.g. People, Customers, CSR)</span><input class="s-kicker" maxlength="40"></label>
-      <label class="grow">Heading<input class="s-heading" maxlength="200"></label></div>
-      <div class="image-field">
-        <label>Image<input class="s-image" placeholder="Upload or paste an image URL"></label>
+      <div class="row">
+        <label data-field="kicker"><span class="f-label">Label</span><input class="s-kicker" maxlength="40"></label>
+        <label class="grow" data-field="heading"><span class="f-label">Heading</span><input class="s-heading" maxlength="200"></label>
+      </div>
+      <label data-field="subheading"><span class="f-label">Role &amp; department</span><input class="s-subheading" maxlength="120"></label>
+      <div class="row" data-field="event">
+        <label>Date<input type="date" class="s-event-date"></label>
+        <label>Time<input class="s-event-time" maxlength="60" placeholder="e.g. 10:00 – 12:00"></label>
+        <label class="grow">Location<input class="s-event-location" maxlength="120" placeholder="e.g. Head office, Jeddah"></label>
+      </div>
+      <div class="image-field" data-field="image">
+        <label><span class="f-label">Image</span><input class="s-image" placeholder="Upload or paste an image URL"></label>
         <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt="">
         <label>Image description (alt text)<input class="s-image-alt" maxlength="200"></label>
       </div>
-      <label>Text</label><div class="rte s-body"></div>
-      <div class="row"><label>Button label <span class="muted">(optional)</span><input class="s-cta-label" maxlength="40" placeholder="Read more"></label>
+      <div data-field="body"><label class="f-label">Text</label><div class="rte s-body"></div></div>
+      <div class="row" data-field="cta"><label>Button label <span class="muted">(optional)</span><input class="s-cta-label" maxlength="40" placeholder="Read more"></label>
       <label class="grow">Button link<input class="s-cta-url" placeholder="https://intranet.example.com/..."></label></div>
     </div>
   </template>
@@ -180,7 +265,7 @@ function editorPage({ user, csrf, flash, issue }) {
   <script src="${asset('js/editor.js')}"></script>` });
 }
 
-function issuePage({ user, csrf, flash, issue, sends, settings, usingSmtp, recipientCount }) {
+function issuePage({ user, csrf, flash, issue, sends, events, approvers, settings, usingSmtp, recipientCount }) {
   const editable = can.edit(user, issue);
   const audience = settings.distribution_mode === 'recipients'
     ? `${recipientCount} active recipient(s) from the recipient list, one email each`
@@ -190,44 +275,71 @@ function issuePage({ user, csrf, flash, issue, sends, settings, usingSmtp, recip
     <td>${e(s.sent_by_name || '')}</td><td class="s-status">${e(s.status)}</td>
     <td class="s-count">${s.sent}/${s.total}${s.failed ? ` <span class="err">(${s.failed} failed)</span>` : ''}</td>
     <td>${s.error ? `<details><summary>Errors</summary><pre>${e(s.error)}</pre></details>` : ''}</td></tr>`).join('');
+  const approverNames = approvers.map((a) => a.name).join(', ') || 'management';
+  const lastChanges = events.find((ev) => ev.action === 'changes_requested');
+  const wf = (action, label, cls = '', extra = '') => `<button class="btn ${cls}" name="action" value="${action}" ${extra}>${label}</button>`;
+  const wfForm = (inner) => `<form method="post" action="/issues/${issue.id}/workflow">${hidden(csrf)}${inner}</form>`;
 
-  let actions = '';
-  if (issue.status === 'draft' && editable) {
-    actions += `<form method="post" action="/issues/${issue.id}/status">${hidden(csrf)}<input type="hidden" name="status" value="in_review">
-      <button class="btn">Submit for review</button></form>`;
-  }
-  if (issue.status === 'in_review' && editable) {
-    actions += `<form method="post" action="/issues/${issue.id}/status">${hidden(csrf)}<input type="hidden" name="status" value="draft">
-      <button class="btn">Return to draft</button></form>`;
-  }
-  const publishBox = issue.status === 'published'
-    ? `<div class="card ok"><h2>Published</h2><p>Published ${e(issue.published_at)} UTC by ${e(issue.published_by_name || '')}.
-       Web version: <a href="/newsletter/${e(issue.slug)}" target="_blank">/newsletter/${e(issue.slug)}</a></p>
-       ${can.publish(user) ? `<form method="post" action="/issues/${issue.id}/resend" onsubmit="return window.confirm('Send this issue to all employees again?')">${hidden(csrf)}
-         <button class="btn small">Re-send to all employees</button></form>` : ''}</div>`
-    : can.publish(user) ? `<div class="card">
-      <h2>Publish &amp; send to all employees</h2>
-      <p>This will lock the issue, put it in the archive and email it to ${audience}.</p>
-      ${!usingSmtp ? '<p class="warn">SMTP is not configured: emails will be written to the <code>outbox/</code> folder instead of being sent.</p>' : ''}
-      ${issue.status !== 'in_review' ? '<p class="muted">Tip: editors usually submit the issue for review first.</p>' : ''}
-      <form method="post" action="/issues/${issue.id}/publish" onsubmit="return window.confirm('Publish and email this issue to all employees now?')">${hidden(csrf)}
-        <label class="check"><input type="checkbox" name="confirm" value="yes" required> I have reviewed the test email and want to send it to all employees.</label>
+  // The workflow card: what happens next, for this person, at this stage.
+  let workflow = '';
+  if (issue.status === 'draft' || issue.status === 'changes_requested') {
+    workflow = `<div class="card wf ${issue.status === 'changes_requested' ? 'wf-warn' : ''}">
+      ${issue.status === 'changes_requested' && lastChanges ? `<h2>Changes requested</h2>
+        <blockquote class="comment"><span class="muted small">${e(lastChanges.user_name || '')} · ${e(shortDate(lastChanges.created_at))}</span><br>${e(lastChanges.comment).replace(/\n/g, '<br>')}</blockquote>` : '<h2>Send for approval</h2>'}
+      ${can.submit(user, issue) ? wfForm(`
+        <p class="small">When the content is ready, send it to <strong>${e(approverNames)}</strong> to preview and approve. They get an email with the full preview.</p>
+        <label>Note for the approver <span class="muted">(optional)</span><textarea name="comment" rows="2" maxlength="2000"></textarea></label>
+        ${wf('submit', issue.status === 'changes_requested' ? 'Send for approval again' : 'Send for approval', 'primary')}`)
+        : '<p class="muted small">An editor is preparing this content. It will be sent to management for approval.</p>'}
+    </div>`;
+  } else if (issue.status === 'in_review') {
+    workflow = can.approve(user, issue) ? `<div class="card wf wf-action">
+      <h2>Your approval</h2>
+      <p class="small">Sent by <strong>${e(issue.submitted_by_name || 'an editor')}</strong> on ${e(shortDate(issue.submitted_at))}. Review the email preview, then decide.</p>
+      ${wfForm(`<label>Comment <span class="muted">(required when requesting changes)</span><textarea name="comment" rows="3" maxlength="2000"></textarea></label>
+        <div class="actions">${wf('approve', '✓ Approve', 'primary approve')} ${wf('request_changes', 'Request changes', 'danger')}</div>`)}
+      ${can.withdraw(user, issue) ? wfForm(`<p class="muted small">As an editor you can also withdraw the request.</p>${wf('withdraw', 'Withdraw', 'small')}`) : ''}
+    </div>` : `<div class="card wf">
+      <h2>Awaiting approval</h2>
+      <p class="small">Sent to <strong>${e(approverNames)}</strong> by ${e(issue.submitted_by_name || '')} on ${e(shortDate(issue.submitted_at))}. You'll get an email when they decide.</p>
+      ${can.withdraw(user, issue) ? wfForm(`<p class="muted small">Need to change something? Withdraw the request, edit, then send it again.</p>${wf('withdraw', 'Withdraw to make changes')}`) : ''}
+    </div>`;
+  } else if (issue.status === 'approved') {
+    workflow = can.publish(user, issue) ? `<div class="card wf wf-ok">
+      <h2>Approved: publish &amp; send to all employees</h2>
+      <p class="small">Approved by <strong>${e(issue.approved_by_name || '')}</strong> on ${e(shortDate(issue.approved_at))}.</p>
+      <p class="small">Publishing locks the content, adds it to the archive and emails it to ${audience}.</p>
+      ${!usingSmtp ? '<p class="warn small">SMTP is not configured: emails will be written to the <code>outbox/</code> folder instead of being sent.</p>' : ''}
+      <form method="post" action="/issues/${issue.id}/publish" onsubmit="return window.confirm('Publish and email this to all employees now?')">${hidden(csrf)}
+        <label class="check"><input type="checkbox" name="confirm" value="yes" required> I have checked the approved version and want to send it to all employees.</label>
         <button class="btn primary">Publish now</button>
-      </form></div>`
-    : `<div class="card"><p class="muted">A Publisher or Administrator publishes the issue once it is reviewed.</p></div>`;
+      </form></div>` : `<div class="card wf wf-ok"><h2>Approved</h2>
+      <p class="small">Approved by <strong>${e(issue.approved_by_name || '')}</strong> on ${e(shortDate(issue.approved_at))}. The editor will publish it to all employees.</p></div>`;
+  } else {
+    workflow = `<div class="card ok"><h2>Published</h2><p class="small">Published ${e(shortDate(issue.published_at))} by ${e(issue.published_by_name || '')}${issue.approved_by_name ? `, approved by ${e(issue.approved_by_name)}` : ''}.
+       Web version: <a href="/newsletter/${e(issue.slug)}" target="_blank">/newsletter/${e(issue.slug)}</a></p>
+       ${can.resend(user, issue) ? `<form method="post" action="/issues/${issue.id}/resend" onsubmit="return window.confirm('Send this issue to all employees again?')">${hidden(csrf)}
+         <button class="btn small">Re-send to all employees</button></form>` : ''}</div>`;
+  }
+
+  const history = events.map((ev) => `<li class="ev ev-${e(ev.action)}"><div><strong>${e(EVENT_LABEL[ev.action] || ev.action)}</strong>
+      <span class="muted">· ${e(ev.user_name || '')} · ${e(shortDate(ev.created_at))}</span></div>
+      ${ev.comment ? `<div class="ev-comment">${e(ev.comment).replace(/\n/g, '<br>')}</div>` : ''}</li>`).join('');
 
   return layout({ title: `Q${issue.quarter} ${issue.year}`, user, csrf, flash, wide: true, body: `
   <div class="page-head">
     <h1>Q${issue.quarter} ${issue.year}: ${e(issue.title)} ${statusPill(issue.status)}</h1>
-    <div class="actions">${editable ? `<a class="btn primary" href="/issues/${issue.id}/edit">Edit content</a>` : ''} ${actions}
-      ${issue.status === 'draft' && can.publish(user) ? `<form method="post" action="/issues/${issue.id}/delete" onsubmit="return window.confirm('Delete this draft?')">${hidden(csrf)}<button class="btn danger">Delete</button></form>` : ''}</div>
+    <div class="actions">${editable ? `<a class="btn primary" href="/issues/${issue.id}/edit">Edit content</a>` : ''}
+      ${can.remove(user, issue) ? `<form method="post" action="/issues/${issue.id}/delete" onsubmit="return window.confirm('Delete this draft?')">${hidden(csrf)}<button class="btn danger">Delete</button></form>` : ''}</div>
   </div>
+  ${stepper(issue.status)}
   <div class="editor-grid">
     <div class="card preview-card">
       <div class="page-head"><h2>Email preview</h2><a class="btn small" target="_blank" href="/issues/${issue.id}/preview">Open full size ↗</a></div>
       <iframe class="preview" src="/issues/${issue.id}/preview" title="Email preview"></iframe>
     </div>
     <aside>
+      ${workflow}
       <div class="card">
         <h2>Send a test email</h2>
         <form method="post" action="/issues/${issue.id}/test">${hidden(csrf)}
@@ -235,7 +347,10 @@ function issuePage({ user, csrf, flash, issue, sends, settings, usingSmtp, recip
           <button class="btn">Send test</button>
         </form>
       </div>
-      ${publishBox}
+      <div class="card">
+        <h2>Approval history</h2>
+        ${history ? `<ul class="history">${history}</ul>` : '<p class="muted small">No activity yet.</p>'}
+      </div>
       <div class="card">
         <h2>Send history</h2>
         <table class="table small" id="sends"><thead><tr><th>When</th><th>Type</th><th>By</th><th>Status</th><th>Sent</th><th></th></tr></thead>
@@ -251,9 +366,10 @@ function usersPage({ user, csrf, flash, users }) {
   return layout({ title: 'Users', user, csrf, flash, body: `
   <h1>CMS users</h1>
   <div class="card small">
-    <p><strong>Editor</strong>: create and edit drafts, send test emails, submit for review.
-    <strong>Publisher</strong>: everything an Editor can do, plus publish to all employees.
-    <strong>Administrator</strong>: everything, plus users, recipients and settings.</p>
+    <p><strong>Editor</strong>: creates and edits content, sends it to management for approval, and publishes it to all employees once approved.</p>
+    <p><strong>Management (Approver)</strong>: receives an email when content is sent for approval, previews it, and approves it or requests changes with a comment. Cannot edit or publish.</p>
+    <p><strong>Administrator</strong>: everything, including approving, plus users, recipients and settings.</p>
+    <p class="muted">Approval requests go to every active Management (Approver) user. If there are none, they go to Administrators.</p>
   </div>
   <div class="card"><h2>Add user</h2>
     <form method="post" action="/admin/users" class="row">${hidden(csrf)}
@@ -304,6 +420,8 @@ function settingsPage({ user, csrf, flash, settings, usingSmtp, config }) {
     <div class="row">${f('brand_color', 'Main colour (buttons, cover, highlights)', 'type="color"')}${f('accent_color', 'Accent colour (gold details)', 'type="color"')}</div>
     <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo on the email cover (sits on the crimson cover, so use a white logo; default: /static/img/ak-logo-white.png)', 'id="logo_url"')}
       <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt=""></div>
+    <div class="image-field" data-target="logo_dark_url">${f('logo_dark_url', 'Logo for light covers ("Clean white", "Celebration") and workflow emails; default: /static/img/ak-logo-crimson.png', 'id="logo_dark_url"')}
+      <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt=""></div>
   </div>
   <div class="card"><h2>Footer</h2>
     <div class="row">${f('website_label', 'Website button text')}<span class="grow">${f('website_url', 'Website address', 'placeholder="https://…"')}</span></div>
@@ -348,4 +466,4 @@ function archivePage({ issues, settings }) {
 </div></main></body></html>`;
 }
 
-module.exports = { layout, loginPage, dashboard, editorPage, issuePage, usersPage, recipientsPage, settingsPage, accountPage, archivePage, can };
+module.exports = { layout, loginPage, dashboard, editorPage, issuePage, usersPage, recipientsPage, settingsPage, accountPage, archivePage, can, lockReason };

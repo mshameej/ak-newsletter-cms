@@ -48,6 +48,27 @@
   window.CMS.bindImageField($('.image-field[data-target="f-hero"]'));
   const intro = makeRte($('#f-intro'), data.intro_html);
 
+  // Cover template: picking one highlights it and shows the fields that template uses.
+  const cover = data.cover || {};
+  $('#f-leader-name').value = cover.leader_name || '';
+  $('#f-leader-role').value = cover.leader_role || '';
+  $('#f-leader-photo').value = cover.leader_photo || '';
+  $('#f-leader-label').value = cover.leader_label || '';
+  $('#f-leader-message').value = cover.leader_message || '';
+  window.CMS.bindImageField($('.image-field[data-target="f-leader-photo"]'));
+  const coverRadios = [...document.querySelectorAll('input[name="cover_tpl"]')];
+  function applyCover() {
+    const v = (coverRadios.find((r) => r.checked) || {}).value || 'classic';
+    coverRadios.forEach((r) => r.closest('.tpl').classList.toggle('selected', r.checked));
+    $('#leader-fields').hidden = v !== 'leader';
+    $('#hero-hint').textContent = v === 'split' ? '(required for this template; a portrait or square photo works best)'
+      : v === 'leader' ? '(optional)' : '(recommended 1200×500)';
+    return v;
+  }
+  (coverRadios.find((r) => r.value === data.cover_template) || coverRadios[0]).checked = true;
+  coverRadios.forEach((r) => r.addEventListener('change', () => { applyCover(); dirty = true; }));
+  applyCover();
+
   // PDF document
   const pdf = { url: data.pdf_url || '', name: data.pdf_name || '', size: data.pdf_size || 0, pages: data.pdf_pages || [] };
   const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
@@ -86,12 +107,31 @@
   const list = $('#sections');
   const tpl = $('#section-tpl');
   const editors = new WeakMap();
+  const storyTpls = Object.fromEntries((data.story_templates || []).map((t) => [t.id, t]));
+
+  // Show only the inputs the story's template uses, with that template's labels.
+  function applyLayout(node) {
+    const t = storyTpls[$('.s-layout', node).value] || storyTpls.standard;
+    $('.s-tpl-thumb', node).src = t.thumb;
+    node.querySelectorAll('[data-field]').forEach((el) => {
+      const label = t.fields[el.dataset.field];
+      el.hidden = !label;
+      const span = $('.f-label', el);
+      if (span && typeof label === 'string') span.textContent = label;
+    });
+  }
 
   function addSection(s = {}) {
     const node = tpl.content.firstElementChild.cloneNode(true);
-    $('.s-layout', node).value = s.layout || 'standard';
+    $('.s-layout', node).value = storyTpls[s.layout] ? s.layout : 'standard';
     $('.s-kicker', node).value = s.kicker || '';
     $('.s-heading', node).value = s.heading || '';
+    $('.s-subheading', node).value = s.subheading || '';
+    $('.s-event-date', node).value = s.event_date || '';
+    $('.s-event-time', node).value = s.event_time || '';
+    $('.s-event-location', node).value = s.event_location || '';
+    $('.s-layout', node).addEventListener('change', () => applyLayout(node));
+    applyLayout(node);
     $('.s-image', node).value = s.image || '';
     $('.s-image-alt', node).value = s.image_alt || '';
     $('.s-cta-label', node).value = s.cta_label || '';
@@ -107,7 +147,16 @@
   function renumber() { [...list.children].forEach((n, i) => { $('.num', n).textContent = i + 1; }); }
 
   (data.sections || []).forEach(addSection);
-  $('#add-section').onclick = () => { addSection(); dirty = true; list.lastElementChild.scrollIntoView({ behavior: 'smooth' }); };
+  // "+ Add story" opens the template picker; choosing a template adds the story.
+  const picker = $('#story-picker');
+  $('#add-section').onclick = () => { picker.hidden = !picker.hidden; };
+  picker.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-layout]'); if (!b) return;
+    const k = { spotlight: 'Employee spotlight', event: 'Save the date', highlight: 'Reminder' }[b.dataset.layout] || '';
+    addSection({ layout: b.dataset.layout, kicker: k }); dirty = true; picker.hidden = true;
+    list.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('.s-heading', list.lastElementChild).focus({ preventScroll: true });
+  });
 
   document.addEventListener('input', () => { dirty = true; });
   window.addEventListener('beforeunload', (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } });
@@ -118,11 +167,20 @@
       subtitle: $('#f-subtitle').value,
       hero_image: $('#f-hero').value,
       intro_html: intro.get(),
+      cover_template: applyCover(),
+      cover: {
+        leader_name: $('#f-leader-name').value, leader_role: $('#f-leader-role').value, leader_photo: $('#f-leader-photo').value,
+        leader_label: $('#f-leader-label').value, leader_message: $('#f-leader-message').value,
+      },
       pdf_url: pdf.url, pdf_name: pdf.name, pdf_size: pdf.size, pdf_pages: pdf.pages,
       sections: [...list.children].map((n) => ({
         layout: $('.s-layout', n).value,
         kicker: $('.s-kicker', n).value,
         heading: $('.s-heading', n).value,
+        subheading: $('.s-subheading', n).value,
+        event_date: $('.s-event-date', n).value,
+        event_time: $('.s-event-time', n).value,
+        event_location: $('.s-event-location', n).value,
         image: $('.s-image', n).value,
         image_alt: $('.s-image-alt', n).value,
         body_html: editors.get(n).get(),
