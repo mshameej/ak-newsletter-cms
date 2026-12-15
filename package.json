@@ -1,0 +1,23 @@
+{
+  "name": "quarterly-newsletter-cms",
+  "version": "1.0.0",
+  "description": "CMS for quarterly employee newsletters, published as HTML email",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.7",
+    "sanitize-html": "^2.18.2"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

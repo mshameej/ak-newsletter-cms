@@ -1,0 +1,85 @@
+# AK Newsletter CMS
+
+A small web portal where the communications team writes each quarter's employee newsletter,
+reviews it, and publishes it. Publishing sends the newsletter **as an HTML email** (the content
+is in the email body, not a PDF attachment) and adds it to a browsable archive.
+
+## Workflow
+
+1. **Create** an issue for a quarter (one issue per quarter, e.g. Q4 2026).
+2. **Edit**: cover headline, sub-headline, cover image, introduction, and any number of stories.
+   Each story has a label, heading, image, rich text, an optional button, and a layout:
+   *Standard*, *Image beside text* or *Highlight box*. Stories can be reordered.
+3. **Preview** the exact email in the portal and **send a test** to yourself or reviewers.
+4. **Submit for review** (Editors) → **Publish** (Publishers/Admins). Publishing locks the issue,
+   emails it to all employees, and puts it in the archive at `/newsletter`.
+5. Track delivery in **Send history** (sent / failed counts, errors). Publishers can re-send.
+
+## Roles
+
+| Role | Can do |
+|---|---|
+| Editor | Create/edit drafts, upload images, send test emails, submit for review |
+| Publisher | Everything an Editor can, plus publish to all employees, re-send, delete drafts |
+| Administrator | Everything, plus manage users, recipients and settings (branding, sender, audience) |
+
+## Who receives it
+
+Set in **Settings → Delivery**:
+
+- **Distribution list** (recommended): one email to an all-staff address such as
+  `all-employees@company.com` (an Exchange/Microsoft 365 or Google Workspace group). Membership
+  stays in sync with HR/IT automatically.
+- **Recipient list**: one email per person from **Recipients**, imported from a CSV
+  (`email,name,department`), e.g. an HR export. "Full refresh" deactivates leavers.
+
+## Run it
+
+Requires Node.js 22.13+ (uses the built-in SQLite; no database server needed).
+
+```bash
+npm install
+cp .env.example .env   # then edit
+npm start
+```
+
+Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env` (defaults `admin@example.com` /
+`ChangeMe123!`) and change the password from the account page.
+
+Without `SMTP_HOST` the portal does not send anything: each email is saved to `outbox/` as an
+`.eml` file you can open in Outlook or Apple Mail to check it.
+
+## Going live: checklist
+
+- **SMTP relay**: Microsoft 365 (`smtp.office365.com:587` with a licensed sender mailbox, or a
+  connector), Google Workspace SMTP relay, or a provider such as SendGrid/Amazon SES. Set
+  `MAIL_FROM` to a mailbox allowed to send to the distribution list. Ask IT to allow the sender
+  to post to the all-staff list (these are often restricted), and to configure SPF/DKIM for it.
+- **PUBLIC_URL** must be an address employees can open, because email images and the
+  "View in browser" link point to it. If people read mail off-VPN and the portal is
+  intranet-only, set `EMBED_IMAGES=true` to carry the images inside the email.
+- Put it behind HTTPS (reverse proxy such as IIS, nginx or a load balancer) and set a long
+  random `SESSION_SECRET`.
+- Back up the `data/` (database) and `uploads/` (images) folders.
+- `ARCHIVE_PUBLIC=false` makes the archive and web versions require a CMS login.
+
+## Project layout
+
+```
+server.js               routes: auth, issues, publishing, admin, archive
+src/emailTemplate.js    the newsletter design (table-based HTML for Outlook/Gmail/mobile)
+src/mailer.js           SMTP / outbox delivery, background sending, send tracking
+src/views.js            portal pages
+src/db.js               SQLite schema and settings
+public/js/editor.js     the issue editor (stories, rich text, image upload)
+```
+
+## Design
+
+The email follows the style of the company's existing Mailchimp newsletter: white single
+column (600px), a grey top bar listing the stories with a "View this email in your browser"
+link, the logo centred between two navy rules, centred navy headings in Source Sans Pro
+(falls back to Helvetica/Arial, e.g. in Outlook for Windows), full-width photos, 18px body
+text, rounded navy buttons, and grey dividers between stories. Upload the logo and adjust
+the colours in **Settings** (defaults: navy `#003057`, teal `#007C89`). Layout changes go in
+`src/emailTemplate.js`.
