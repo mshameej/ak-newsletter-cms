@@ -1,5 +1,14 @@
 'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { escapeHtml: e } = require('./sanitize');
+
+// Cache-busting: asset URLs change whenever the files change, so browsers never show an old version.
+const assetVersion = crypto.createHash('md5').update(['css/app.css', 'js/app.js', 'js/editor.js']
+  .map((f) => fs.readFileSync(path.join(__dirname, '..', 'public', f))).join('')).digest('hex').slice(0, 10);
+const asset = (p) => `/static/${p}?v=${assetVersion}`;
+const LOGO = '/static/img/ak-logo.png';
 
 const ROLE_LABEL = { admin: 'Administrator', publisher: 'Publisher', editor: 'Editor' };
 const STATUS_LABEL = { draft: 'Draft', in_review: 'In review', published: 'Published' };
@@ -13,12 +22,13 @@ function layout({ title, user, csrf, flash, body, wide = false }) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${e(title)} · AK Newsletter CMS</title>
-<link rel="stylesheet" href="/static/css/app.css">
+<link rel="icon" href="${LOGO}">
+<link rel="stylesheet" href="${asset('css/app.css')}">
 <meta name="csrf-token" content="${e(csrf || '')}">
-<script src="/static/js/app.js"></script>
+<script src="${asset('js/app.js')}"></script>
 </head><body>
 ${user ? `<header class="topbar"><div class="topbar-inner">
-  <a class="brand" href="/">AK Newsletter CMS</a>
+  <a class="brand" href="/"><img src="${LOGO}" alt="AK" class="brand-logo"><span>Newsletter CMS</span></a>
   <nav>
     <a href="/">Issues</a>
     <a href="/newsletter" target="_blank">Archive ↗</a>
@@ -39,13 +49,18 @@ const statusPill = (s) => `<span class="status ${s}">${STATUS_LABEL[s]}</span>`;
 
 function loginPage({ csrf, flash, email = '' }) {
   return layout({ title: 'Sign in', csrf, flash, body: `
-  <div class="card narrow">
-    <h1>Sign in</h1>
-    <form method="post" action="/login">${hidden(csrf)}
-      <label>Email<input type="email" name="email" value="${e(email)}" required autofocus></label>
-      <label>Password<input type="password" name="password" required></label>
-      <button class="btn primary">Sign in</button>
-    </form>
+  <div class="login-wrap">
+    <div class="card login-card">
+      <img src="${LOGO}" alt="Al Abdul Karim" class="login-logo">
+      <div class="login-accent"></div>
+      <h1>AK Newsletter CMS</h1>
+      <p class="muted">Sign in to create and publish the quarterly employee newsletter.</p>
+      <form method="post" action="/login">${hidden(csrf)}
+        <label>Email<input type="email" name="email" value="${e(email)}" required autofocus></label>
+        <label>Password<input type="password" name="password" required></label>
+        <button class="btn primary block">Sign in</button>
+      </form>
+    </div>
   </div>` });
 }
 
@@ -148,7 +163,7 @@ function editorPage({ user, csrf, flash, issue }) {
     </div>
   </template>
   <script id="issue-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
-  <script src="/static/js/editor.js"></script>` });
+  <script src="${asset('js/editor.js')}"></script>` });
 }
 
 function issuePage({ user, csrf, flash, issue, sends, settings, usingSmtp, recipientCount }) {
@@ -311,8 +326,8 @@ function accountPage({ user, csrf, flash }) {
 
 function archivePage({ issues, settings }) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${e(settings.newsletter_name)} – archive</title><link rel="stylesheet" href="/static/css/app.css"></head>
-<body><main><h1>${e(settings.newsletter_name)}</h1><p class="muted">${e(settings.tagline)}</p>
+<title>${e(settings.newsletter_name)} – archive</title><link rel="stylesheet" href="${asset('css/app.css')}"></head>
+<body><main><img src="${LOGO}" alt="Al Abdul Karim" style="height:64px;margin:8px 0 12px"><h1>${e(settings.newsletter_name)} newsletter archive</h1><p class="muted">${e(settings.tagline)}</p>
 <div class="archive">${issues.map((i) => `<a class="card archive-item" href="/newsletter/${e(i.slug)}">
   ${i.hero_image ? `<img src="${e(i.hero_image)}" alt="">` : `<div class="ph" style="background:${e(settings.brand_color)}"></div>`}
   <div><div class="muted">Q${i.quarter} ${i.year}</div><strong>${e(i.title)}</strong></div></a>`).join('') || '<p class="muted">No issues published yet.</p>'}

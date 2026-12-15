@@ -25,7 +25,8 @@ app.use(session({
   saveUninitialized: false,
   cookie: { httpOnly: true, sameSite: 'lax', secure: config.publicUrl.startsWith('https://'), maxAge: 8 * 3600 * 1000 },
 }));
-app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+// Pages link assets with a ?v= version, so a long cache is safe; plain URLs (email images) get a short one.
+app.use('/static', express.static(path.join(__dirname, 'public'), { setHeaders: (res) => res.setHeader('Cache-Control', res.req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=600') }));
 // Uploaded images are referenced from emails, so they must stay publicly readable.
 app.use('/uploads', express.static(config.uploadDir, { maxAge: '30d', fallthrough: false }));
 

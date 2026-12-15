@@ -89,6 +89,32 @@ const DEFAULT_SETTINGS = {
 const insSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, v);
 
+// Databases created by earlier versions still hold the earlier defaults. Move any setting that
+// was never customised (still equals an old default) to the current default. Runs once.
+const OLD_DEFAULTS = {
+  newsletter_name: ['The Quarterly'],
+  tagline: ['News and stories from across the company'],
+  brand_color: ['#0B5CAD', '#003057', '#1B2A4A'],
+  accent_color: ['#F2A900', '#007C89', '#F25C3B'],
+  from_name: ['Internal Communications'],
+  logo_url: [''],
+  footer_text: [
+    'This newsletter is sent to all employees. For questions or story ideas, contact Internal Communications.',
+    'This newsletter is sent to all employees. For questions or story ideas, contact AK Communications.',
+  ],
+};
+const DEFAULTS_VERSION = '2';
+const ver = db.prepare("SELECT value FROM settings WHERE key = 'defaults_version'").get();
+if (!ver || ver.value !== DEFAULTS_VERSION) {
+  const get = db.prepare('SELECT value FROM settings WHERE key = ?');
+  const set = db.prepare('UPDATE settings SET value = ? WHERE key = ?');
+  for (const [k, olds] of Object.entries(OLD_DEFAULTS)) {
+    const cur = get.get(k);
+    if (cur && olds.some((o) => o.toLowerCase() === cur.value.toLowerCase())) set.run(DEFAULT_SETTINGS[k], k);
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('defaults_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(DEFAULTS_VERSION);
+}
+
 // Seed the first admin.
 if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0) {
   db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)')
