@@ -35,11 +35,15 @@ async function deliver(message) {
 // even when the reader cannot reach PUBLIC_URL (e.g. off-VPN). Larger email, but self-contained.
 function embedLocalImages(html) {
   const attachments = [];
-  const prefix = `${config.publicUrl}/uploads/`;
+  const roots = [
+    [`${config.publicUrl}/uploads/`, config.uploadDir],
+    [`${config.publicUrl}/static/img/`, path.join(__dirname, '..', 'public', 'img')],
+  ];
   const out = html.replace(/src="([^"]+)"/g, (m, src) => {
-    if (!src.startsWith(prefix)) return m;
-    const name = path.basename(decodeURIComponent(src.slice(prefix.length)));
-    const file = path.join(config.uploadDir, name);
+    const root = roots.find(([prefix]) => src.startsWith(prefix));
+    if (!root) return m;
+    const name = path.basename(decodeURIComponent(src.slice(root[0].length)));
+    const file = path.join(root[1], name);
     if (!fs.existsSync(file)) return m;
     let att = attachments.find((a) => a.path === file);
     if (!att) {

@@ -272,8 +272,8 @@ function settingsPage({ user, csrf, flash, settings, usingSmtp, config }) {
   <div class="card"><h2>Branding</h2>
     ${f('newsletter_name', 'Newsletter name', 'required')}
     ${f('tagline', 'Tagline')}
-    <div class="row">${f('brand_color', 'Brand colour', 'type="color"')}${f('accent_color', 'Accent colour', 'type="color"')}</div>
-    <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo (shown on the dark cover; a white or light logo on a transparent PNG works best)', 'id="logo_url"')}
+    <div class="row">${f('brand_color', 'Main colour (buttons, cover, highlights)', 'type="color"')}${f('accent_color', 'Accent colour (gold details)', 'type="color"')}</div>
+    <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo (shown on the white strip at the top of the cover; the full-colour logo works best)', 'id="logo_url"')}
       <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt=""></div>
     <label>Footer text<textarea name="footer_text" rows="3">${e(settings.footer_text)}</textarea></label>
   </div>

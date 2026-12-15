@@ -43,7 +43,7 @@ function inlineRich(html, theme, opts = {}) {
     li: `margin:0 0 8px 0;${body}`,
     ul: 'margin:0 0 14px 0;padding:0 0 0 22px;',
     ol: 'margin:0 0 14px 0;padding:0 0 0 22px;',
-    a: `color:${opts.link || theme.accent};text-decoration:underline;font-weight:600;`,
+    a: `color:${opts.link || theme.brand};text-decoration:underline;font-weight:600;`,
     strong: `font-weight:700;color:${opts.strong || (opts.color ? color : INK)};`,
     h3: `margin:18px 0 8px 0;font-family:${HEAD_FONT};font-size:18px;line-height:1.35;font-weight:600;color:${opts.color || INK};`,
     h4: `margin:14px 0 6px 0;font-family:${HEAD_FONT};font-size:16px;line-height:1.35;font-weight:600;color:${opts.color || INK};`,
@@ -98,17 +98,17 @@ function renderSection(s, theme) {
 
   if (s.layout === 'highlight') {
     return card(
-      chip(s.kicker, theme.accent, '#ffffff') +
+      chip(s.kicker, theme.accent, theme.brandDark) +
       title(s.heading, '#ffffff', 24) +
       (img ? `<img src="${e(img)}" width="488" alt="${e(alt)}" style="display:block;width:100%;max-width:488px;height:auto;border:0;border-radius:10px;margin:4px 0 18px 0;">` : '') +
-      inlineRich(s.body_html, theme, { color: '#E4E8F1', strong: '#ffffff', link: '#ffffff' }) +
-      button(s.cta_label, s.cta_url, theme.accent),
+      inlineRich(s.body_html, theme, { color: '#F6E9E4', strong: '#ffffff', link: '#ffffff' }) +
+      button(s.cta_label, s.cta_url, theme.accent, theme.brandDark),
       { bg: theme.brand, border: theme.brand });
   }
 
   if (s.layout === 'quote') {
     return card(
-      `<div style="font-family:Georgia,serif;font-size:72px;line-height:56px;height:44px;color:${theme.accent};">&ldquo;</div>` +
+      `<div style="font-family:Georgia,serif;font-size:72px;line-height:56px;height:44px;color:${theme.brand};">&ldquo;</div>` +
       inlineRich(s.body_html, theme, { size: 20, italic: true, color: INK }) +
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
         ${img ? `<td width="56" valign="middle" style="padding:0 14px 0 0;"><img src="${e(img)}" width="56" height="56" alt="${e(alt)}" style="display:block;width:56px;height:56px;border-radius:28px;border:0;object-fit:cover;"></td>` : ''}
@@ -120,10 +120,10 @@ function renderSection(s, theme) {
   }
 
   const textBlock =
-    chip(s.kicker, theme.tint, theme.accent) +
+    chip(s.kicker, theme.tint, theme.brand) +
     title(s.heading, INK) +
     inlineRich(s.body_html, theme) +
-    button(s.cta_label, s.cta_url, theme.accent);
+    button(s.cta_label, s.cta_url, theme.brand);
 
   if (s.layout === 'side' && img) {
     // Image beside the text; stacks on mobile (class used by the media query in <head>).
@@ -147,9 +147,16 @@ function renderSection(s, theme) {
  * @param opts     { forWeb: bool }  web version omits the "view in browser" bar
  */
 function renderEmail(issue, settings, opts = {}) {
-  const brand = settings.brand_color || '#1B2A4A';
-  const accent = settings.accent_color || '#F25C3B';
-  const theme = { brand, accent, tint: shade(accent, 0.9), brandLight: shade(brand, 0.18) };
+  const brand = settings.brand_color || '#A0201F';
+  const accent = settings.accent_color || '#C9A46B';
+  // brand: buttons, links, labels, dark cards. accent: decorative gold details.
+  // accentText: a deeper accent that stays readable on white. brandDark: end of the cover gradient.
+  const theme = {
+    brand, accent,
+    brandDark: shade(brand, -0.42),
+    accentText: shade(accent, -0.32),
+    tint: shade(accent, 0.86),
+  };
   const webUrl = `${config.publicUrl}/newsletter/${encodeURIComponent(issue.slug)}`;
   const quarterLabel = `Q${issue.quarter} ${issue.year}`;
   const logo = abs(settings.logo_url);
@@ -161,7 +168,7 @@ function renderEmail(issue, settings, opts = {}) {
       <div style="margin:0 0 8px 0;font-family:${FONT};font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:${MUTED};">In this issue</div>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         ${topics.map((t, i) => `<tr>
-          <td width="44" valign="top" style="padding:12px 0;${i ? `border-top:1px solid ${LINE};` : ''}font-family:${HEAD_FONT};font-size:20px;line-height:24px;font-weight:700;color:${accent};">${String(i + 1).padStart(2, '0')}</td>
+          <td width="44" valign="top" style="padding:12px 0;${i ? `border-top:1px solid ${LINE};` : ''}font-family:${HEAD_FONT};font-size:20px;line-height:24px;font-weight:700;color:${theme.brand};">${String(i + 1).padStart(2, '0')}</td>
           <td valign="top" style="padding:12px 0;${i ? `border-top:1px solid ${LINE};` : ''}font-family:${FONT};font-size:16px;line-height:24px;font-weight:600;color:${INK};">${e(t)}</td>
         </tr>`).join('')}
       </table>`, { pad: '22px 28px 12px 28px' }) : '';
@@ -185,6 +192,8 @@ function renderEmail(issue, settings, opts = {}) {
     .container{width:100% !important;}
     .px{padding-left:12px !important;padding-right:12px !important;}
     .cover{padding:26px 22px 0 22px !important;}
+    .cover-top{padding:14px 18px !important;}
+    .cover-top img{height:38px !important;}
     .card-pad{padding:22px 20px 24px 20px !important;}
     .stack{display:block !important;width:100% !important;padding:0 0 18px 0 !important;}
     .stack img{max-width:100% !important;}
@@ -205,24 +214,27 @@ function renderEmail(issue, settings, opts = {}) {
     <!-- Cover -->
     <tr><td class="px" style="padding:0 24px 20px 24px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${brand}"
-        style="background:${brand};background-image:linear-gradient(150deg, ${theme.brandLight} 0%, ${brand} 60%);border-radius:20px;border-collapse:separate;overflow:hidden;">
-        <tr><td class="cover" style="padding:30px 32px 0 32px;">
+        style="background:${theme.brandDark};background-image:linear-gradient(150deg, ${brand} 0%, ${theme.brandDark} 100%);border-radius:20px;border-collapse:separate;overflow:hidden;">
+        <!-- Logo strip (white, so a full-colour logo stays legible) -->
+        <tr><td bgcolor="#ffffff" class="cover-top" style="background:#ffffff;padding:18px 28px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
             <td valign="middle">
               ${logo
-                ? `<img src="${e(logo)}" height="40" alt="${e(settings.newsletter_name)}" style="display:block;height:40px;width:auto;border:0;">`
-                : `<span style="font-family:${HEAD_FONT};font-size:30px;line-height:36px;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">${e(settings.newsletter_name)}<span style="color:${accent};">.</span></span>`}
+                ? `<img src="${e(logo)}" height="48" alt="${e(settings.newsletter_name)}" style="display:block;height:48px;width:auto;max-width:240px;border:0;">`
+                : `<span style="font-family:${HEAD_FONT};font-size:28px;line-height:34px;font-weight:800;letter-spacing:-0.5px;color:${brand};">${e(settings.newsletter_name)}</span>`}
             </td>
             <td valign="middle" align="right">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>
-                <td bgcolor="${accent}" style="background:${accent};border-radius:999px;padding:7px 14px;font-family:${FONT};font-size:12px;line-height:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#ffffff;white-space:nowrap;">${e(quarterLabel)}</td>
+                <td bgcolor="${brand}" style="background:${brand};border-radius:999px;padding:7px 14px;font-family:${FONT};font-size:12px;line-height:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#ffffff;white-space:nowrap;">${e(quarterLabel)}</td>
               </tr></table>
             </td>
           </tr></table>
-          ${settings.tagline ? `<div class="hide-sm" style="margin:6px 0 0 0;font-family:${FONT};font-size:13px;line-height:18px;color:#C5CCDB;">${e(settings.tagline)}</div>` : ''}
-          <div style="margin:34px 0 14px 0;width:48px;height:4px;line-height:4px;font-size:0;background:${accent};border-radius:2px;">&nbsp;</div>
-          <h1 style="margin:0 0 12px 0;font-family:${HEAD_FONT};font-size:34px;line-height:1.18;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">${e(issue.title)}</h1>
-          ${issue.subtitle ? `<p style="margin:0 0 26px 0;font-family:${FONT};font-size:17px;line-height:1.55;color:#D5DBE7;">${e(issue.subtitle)}</p>` : '<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>'}
+        </td></tr>
+        <tr><td bgcolor="${accent}" style="background:${accent};height:4px;line-height:4px;font-size:0;">&nbsp;</td></tr>
+        <tr><td class="cover" style="padding:30px 32px 0 32px;">
+          ${settings.tagline ? `<div style="margin:0 0 18px 0;font-family:${FONT};font-size:12px;line-height:16px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:${accent};">${e(settings.tagline)}</div>` : ''}
+                    <h1 style="margin:0 0 12px 0;font-family:${HEAD_FONT};font-size:34px;line-height:1.18;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">${e(issue.title)}</h1>
+          ${issue.subtitle ? `<p style="margin:0 0 26px 0;font-family:${FONT};font-size:17px;line-height:1.55;color:#F3E3DC;">${e(issue.subtitle)}</p>` : '<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>'}
         </td></tr>
         ${hero ? `<tr><td class="cover" style="padding:0 32px 32px 32px;">
           <img src="${e(hero)}" width="488" alt="${e(issue.title)}" style="display:block;width:100%;max-width:488px;height:auto;border:0;border-radius:12px;">
@@ -236,7 +248,9 @@ function renderEmail(issue, settings, opts = {}) {
     ${issue.sections.map((s) => renderSection(s, theme)).join('\n')}
     <!-- Footer -->
     <tr><td class="px" align="center" style="padding:16px 32px 0 32px;text-align:center;">
-      <div style="font-family:${HEAD_FONT};font-size:20px;line-height:24px;font-weight:800;color:${brand};">${e(settings.newsletter_name)}<span style="color:${accent};">.</span></div>
+      ${logo
+        ? `<img src="${e(logo)}" height="36" alt="${e(settings.newsletter_name)}" style="display:inline-block;height:36px;width:auto;border:0;">`
+        : `<div style="font-family:${HEAD_FONT};font-size:20px;line-height:24px;font-weight:800;color:${brand};">${e(settings.newsletter_name)}</div>`}
       <p style="margin:10px 0 12px 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">${e(settings.footer_text)}</p>
       <p style="margin:0;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">
         <a href="${e(config.publicUrl)}/newsletter" target="_blank" style="color:${brand};font-weight:600;text-decoration:none;">Past issues</a>
