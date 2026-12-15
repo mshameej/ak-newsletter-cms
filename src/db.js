@@ -78,7 +78,7 @@ const DEFAULT_SETTINGS = {
   tagline: 'Our people. Our stories.',
   brand_color: '#A0201F',
   accent_color: '#C9A46B',
-  logo_url: '/static/img/ak-logo.png',
+  logo_url: '/static/img/ak-logo-white.png',
   from_name: 'AK Communications',
   reply_to: '',
   footer_text: '',
@@ -105,13 +105,13 @@ const OLD_DEFAULTS = {
   brand_color: ['#0B5CAD', '#003057', '#1B2A4A'],
   accent_color: ['#F2A900', '#007C89', '#F25C3B'],
   from_name: ['Internal Communications'],
-  logo_url: [''],
+  logo_url: ['', '/static/img/ak-logo.png'],
   footer_text: [
     'This newsletter is sent to all employees. For questions or story ideas, contact Internal Communications.',
     'This newsletter is sent to all employees. For questions or story ideas, contact AK Communications.',
   ],
 };
-const DEFAULTS_VERSION = '2';
+const DEFAULTS_VERSION = '3';
 const ver = db.prepare("SELECT value FROM settings WHERE key = 'defaults_version'").get();
 if (!ver || ver.value !== DEFAULTS_VERSION) {
   const get = db.prepare('SELECT value FROM settings WHERE key = ?');

@@ -84,5 +84,6 @@ photo, a numbered "In this issue" list, and each story in its own rounded card o
 page. Story layouts: Standard (photo on top), Image beside text, Highlight (dark card) and Quote.
 Headings use Poppins (falls back to Segoe UI/Arial, e.g. in Outlook for Windows, where rounded
 corners and the cover gradient also show as square corners and a solid colour).
-The AK logo (`public/img/ak-logo.png`) and its colours are the defaults: crimson `#A0201F`
+The AK logo (`public/img/ak-logo-white.png` on the email cover, `ak-logo-crimson.png` in the portal,
+`ak-logo-black.png` for white backgrounds) and its colours are the defaults: crimson `#A0201F`
 (with a darker maroon for the cover gradient) and gold `#C9A46B`. Both can be changed in **Settings**. Layout changes go in `src/emailTemplate.js`.

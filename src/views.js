@@ -8,7 +8,7 @@ const { escapeHtml: e } = require('./sanitize');
 const assetVersion = crypto.createHash('md5').update(['css/app.css', 'js/app.js', 'js/editor.js']
   .map((f) => fs.readFileSync(path.join(__dirname, '..', 'public', f))).join('')).digest('hex').slice(0, 10);
 const asset = (p) => `/static/${p}?v=${assetVersion}`;
-const LOGO = '/static/img/ak-logo.png';
+const LOGO = '/static/img/ak-logo-crimson.png';
 
 const ROLE_LABEL = { admin: 'Administrator', publisher: 'Publisher', editor: 'Editor' };
 const STATUS_LABEL = { draft: 'Draft', in_review: 'In review', published: 'Published' };
@@ -297,7 +297,7 @@ function settingsPage({ user, csrf, flash, settings, usingSmtp, config }) {
     ${f('newsletter_name', 'Newsletter name', 'required')}
     ${f('tagline', 'Tagline')}
     <div class="row">${f('brand_color', 'Main colour (buttons, cover, highlights)', 'type="color"')}${f('accent_color', 'Accent colour (gold details)', 'type="color"')}</div>
-    <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo (shown on the white strip at the top of the cover; the full-colour logo works best)', 'id="logo_url"')}
+    <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo on the email cover (sits on the crimson cover, so use a white logo; default: /static/img/ak-logo-white.png)', 'id="logo_url"')}
       <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt=""></div>
   </div>
   <div class="card"><h2>Footer</h2>

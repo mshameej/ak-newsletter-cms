@@ -271,8 +271,7 @@ function renderEmail(issueIn, settings, opts = {}) {
     .container{width:100% !important;}
     .px{padding-left:12px !important;padding-right:12px !important;}
     .cover{padding:26px 22px 0 22px !important;}
-    .cover-top{padding:14px 18px !important;}
-    .cover-top img{height:54px !important;max-width:230px !important;}
+    .cover-logo{height:42px !important;max-width:190px !important;}
     .card-pad{padding:22px 20px 24px 20px !important;}
     .stack{display:block !important;width:100% !important;padding:0 0 18px 0 !important;}
     .stack img{max-width:100% !important;}
@@ -294,23 +293,24 @@ function renderEmail(issueIn, settings, opts = {}) {
     <tr><td class="px" style="padding:0 24px 20px 24px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${brand}"
         style="background:${theme.brandDark};background-image:linear-gradient(150deg, ${brand} 0%, ${theme.brandDark} 100%);border-radius:20px;border-collapse:separate;overflow:hidden;">
-        <!-- Logo strip (white, so a full-colour logo stays legible) -->
-        <tr><td bgcolor="#ffffff" class="cover-top" style="background:#ffffff;padding:20px 28px;">
+        <!-- Logo row: the white logo sits directly on the crimson cover -->
+        <tr><td class="cover" style="padding:28px 32px 0 32px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
             <td valign="middle">
               ${logo
-                ? `<img src="${e(logo)}" height="68" alt="${e(settings.newsletter_name)}" style="display:block;height:68px;width:auto;max-width:300px;border:0;">`
-                : `<span style="font-family:${HEAD_FONT};font-size:28px;line-height:34px;font-weight:800;letter-spacing:-0.5px;color:${brand};">${e(settings.newsletter_name)}</span>`}
+                ? `<img src="${e(logo)}" height="56" alt="${e(settings.company_name || settings.newsletter_name)}" class="cover-logo" style="display:block;height:56px;width:auto;max-width:260px;border:0;">`
+                : `<span style="font-family:${HEAD_FONT};font-size:28px;line-height:34px;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">${e(settings.newsletter_name)}</span>`}
             </td>
             <td valign="middle" align="right">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>
-                <td bgcolor="${brand}" style="background:${brand};border-radius:999px;padding:7px 14px;font-family:${FONT};font-size:12px;line-height:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#ffffff;white-space:nowrap;">${e(quarterLabel)}</td>
+                <td bgcolor="${accent}" style="background:${accent};border-radius:999px;padding:7px 14px;font-family:${FONT};font-size:12px;line-height:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${theme.brandDark};white-space:nowrap;">${e(quarterLabel)}</td>
               </tr></table>
             </td>
           </tr></table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0 0;"><tr>
+            <td style="border-top:1px solid rgba(255,255,255,0.28);font-size:0;line-height:0;">&nbsp;</td></tr></table>
         </td></tr>
-        <tr><td bgcolor="${accent}" style="background:${accent};height:4px;line-height:4px;font-size:0;">&nbsp;</td></tr>
-        <tr><td class="cover" style="padding:30px 32px 0 32px;">
+        <tr><td class="cover" style="padding:24px 32px 0 32px;">
           ${settings.tagline ? `<div style="margin:0 0 18px 0;font-family:${FONT};font-size:12px;line-height:16px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:${accent};">${e(settings.tagline)}</div>` : ''}
                     <h1 style="margin:0 0 12px 0;font-family:${HEAD_FONT};font-size:34px;line-height:1.18;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">${e(issue.title)}</h1>
           ${issue.subtitle ? `<p style="margin:0 0 26px 0;font-family:${FONT};font-size:17px;line-height:1.55;color:#F3E3DC;">${e(issue.subtitle)}</p>` : '<div style="height:14px;line-height:14px;font-size:0;">&nbsp;</div>'}
