@@ -32,7 +32,7 @@ module.exports = {
     user: process.env.SMTP_USER || '',
     pass: process.env.SMTP_PASS || '',
   },
-  mailFrom: process.env.MAIL_FROM || 'Internal Communications <no-reply@example.com>',
+  mailFrom: process.env.MAIL_FROM || 'AK Communications <no-reply@example.com>',
   sendConcurrency: Number(process.env.SEND_CONCURRENCY || 5),
   admin: {
     email: process.env.ADMIN_EMAIL || 'admin@example.com',

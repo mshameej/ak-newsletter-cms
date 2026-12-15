@@ -71,9 +71,9 @@ const DEFAULT_SETTINGS = {
   brand_color: '#003057',
   accent_color: '#007C89',
   logo_url: '',
-  from_name: 'Internal Communications',
+  from_name: 'AK Communications',
   reply_to: '',
-  footer_text: 'This newsletter is sent to all employees. For questions or story ideas, contact Internal Communications.',
+  footer_text: 'This newsletter is sent to all employees. For questions or story ideas, contact AK Communications.',
   distribution_mode: 'list', // 'list' = one email to an all-staff distribution list; 'recipients' = individual emails to the recipient table
   distribution_list: 'all-employees@example.com',
 };
