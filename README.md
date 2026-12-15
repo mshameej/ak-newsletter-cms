@@ -6,7 +6,10 @@ is in the email body, not a PDF attachment) and adds it to a browsable archive.
 
 ## Workflow
 
-1. **Create** an issue for a quarter (one issue per quarter, e.g. Q4 2026).
+1. **Create content** for a quarter (one per quarter, e.g. Q4 2026). Optionally upload a
+   designed **PDF**: every page is converted to an image and shown **inside the email body**,
+   one after another (nothing is attached; the PDF's text is also put in the plain-text version).
+   PDFs up to 25 MB and 30 pages.
 2. **Edit**: cover headline, sub-headline, cover image, introduction, and any number of stories.
    Each story has a label, heading, image, rich text, an optional button, and a layout:
    *Standard*, *Image beside text* or *Highlight box*. Stories can be reordered.

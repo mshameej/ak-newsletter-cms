@@ -84,7 +84,7 @@ function dashboard({ user, csrf, flash, issues, settings }) {
       <label>Quarter<select name="quarter">${[1, 2, 3, 4].map((q) => `<option value="${q}" ${q === curQ ? 'selected' : ''}>Q${q}</option>`).join('')}</select></label>
       <label>Year<select name="year">${years.map((y) => `<option ${y === now.getFullYear() ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
       <label class="grow">Working title<input name="title" placeholder="e.g. A record quarter for our teams" required></label>
-      <label>PDF document <span class="muted">(optional, max 25 MB)</span><input type="file" name="pdf" accept="application/pdf,.pdf" class="file-input"></label>
+      <label>Or upload a PDF <span class="muted">(optional, max 25 MB)</span><input type="file" name="pdf" accept="application/pdf,.pdf" class="file-input"></label>
       <button class="btn primary">Create content</button>
     </form>
   </div>
@@ -98,7 +98,7 @@ function editorPage({ user, csrf, flash, issue }) {
   const data = {
     title: issue.title, subtitle: issue.subtitle, hero_image: issue.hero_image,
     intro_html: issue.intro_html, sections: issue.sections,
-    pdf_url: issue.pdf_url, pdf_name: issue.pdf_name, pdf_size: issue.pdf_size, pdf_label: issue.pdf_label,
+    pdf_url: issue.pdf_url, pdf_name: issue.pdf_name, pdf_size: issue.pdf_size, pdf_pages: issue.pdf_pages,
   };
   return layout({ title: `Edit Q${issue.quarter} ${issue.year}`, user, csrf, flash, wide: true, body: `
   <div class="page-head">
@@ -121,13 +121,11 @@ function editorPage({ user, csrf, flash, issue }) {
           <div class="rte" id="f-intro"></div>
         </div>
         <div class="card">
-          <h2>PDF document <span class="muted small">(optional)</span></h2>
-          <p class="muted small">Employees get a "View PDF" card in the email that opens the document. The PDF is linked, not attached, so the email stays small.</p>
+          <h2>PDF content <span class="muted small">(optional)</span></h2>
+          <p class="muted small">Upload a designed PDF (e.g. the announcement or newsletter) and each page is shown <strong>inside the email body</strong>, one after another. Nothing is attached. You can combine it with the stories below or use the PDF alone.</p>
           <div id="pdf-current" class="pdf-current"></div>
-          <div class="row">
-            <label>Upload or replace PDF<input type="file" id="pdf-file" accept="application/pdf,.pdf" class="file-input"></label>
-            <label class="grow">Button text<input id="pdf-label" maxlength="60" placeholder="View the full document"></label>
-          </div>
+          <label>Upload or replace PDF<input type="file" id="pdf-file" accept="application/pdf,.pdf" class="file-input"></label>
+          <div id="pdf-pages" class="pdf-pages"></div>
         </div>
         <div class="card">
           <div class="page-head"><h2>Stories</h2>

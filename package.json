@@ -15,6 +15,7 @@
     "express-session": "^1.19.0",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.7",
+    "pdf-to-img": "^7.0.2",
     "sanitize-html": "^2.18.2"
   },
   "engines": {

@@ -49,17 +49,23 @@
   const intro = makeRte($('#f-intro'), data.intro_html);
 
   // PDF document
-  const pdf = { url: data.pdf_url || '', name: data.pdf_name || '', size: data.pdf_size || 0 };
-  $('#pdf-label').value = data.pdf_label || '';
+  const pdf = { url: data.pdf_url || '', name: data.pdf_name || '', size: data.pdf_size || 0, pages: data.pdf_pages || [] };
   const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
   function showPdf() {
     const box = $('#pdf-current');
     box.innerHTML = '';
-    if (!pdf.url) { box.innerHTML = '<span class="muted">No PDF attached.</span>'; return; }
+    const thumbs = $('#pdf-pages'); thumbs.innerHTML = '';
+    if (!pdf.url) { box.innerHTML = '<span class="muted">No PDF uploaded.</span>'; return; }
+    pdf.pages.forEach((pg, i) => {
+      const fig = document.createElement('figure');
+      const im = document.createElement('img'); im.src = pg.url; im.alt = `Page ${i + 1}`;
+      const cap = document.createElement('figcaption'); cap.textContent = `Page ${i + 1}`;
+      fig.append(im, cap); thumbs.append(fig);
+    });
     const a = document.createElement('a'); a.href = pdf.url; a.target = '_blank'; a.textContent = pdf.name;
-    const meta = document.createElement('span'); meta.className = 'muted'; meta.textContent = ` (${fmtSize(pdf.size)}) `;
+    const meta = document.createElement('span'); meta.className = 'muted'; meta.textContent = ` (${fmtSize(pdf.size)}, ${pdf.pages.length} page${pdf.pages.length === 1 ? '' : 's'} shown in the email) `;
     const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn small danger'; rm.textContent = 'Remove';
-    rm.onclick = () => { pdf.url = ''; pdf.name = ''; pdf.size = 0; dirty = true; showPdf(); };
+    rm.onclick = () => { pdf.url = ''; pdf.name = ''; pdf.size = 0; pdf.pages = []; dirty = true; showPdf(); };
     box.append('📄 ', a, meta, rm);
   }
   showPdf();
@@ -67,12 +73,13 @@
     const f = ev.target.files[0]; if (!f) return;
     const fd = new FormData(); fd.append('file', f);
     ev.target.disabled = true;
+    $('#pdf-current').innerHTML = '<span class="muted">Converting the PDF pages…</span>';
     try {
       const r = await fetch('/api/upload-pdf', { method: 'POST', body: fd, headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content } });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Upload failed');
       Object.assign(pdf, j); dirty = true; showPdf();
-    } catch (e) { alert(e.message); } finally { ev.target.disabled = false; ev.target.value = ''; }
+    } catch (e) { alert(e.message); showPdf(); } finally { ev.target.disabled = false; ev.target.value = ''; }
   });
 
   // Stories
@@ -111,7 +118,7 @@
       subtitle: $('#f-subtitle').value,
       hero_image: $('#f-hero').value,
       intro_html: intro.get(),
-      pdf_url: pdf.url, pdf_name: pdf.name, pdf_size: pdf.size, pdf_label: $('#pdf-label').value,
+      pdf_url: pdf.url, pdf_name: pdf.name, pdf_size: pdf.size, pdf_pages: pdf.pages,
       sections: [...list.children].map((n) => ({
         layout: $('.s-layout', n).value,
         kicker: $('.s-kicker', n).value,

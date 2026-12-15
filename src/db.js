@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS settings (
 // Columns added after the first release: add them to existing databases.
 const issueCols = db.prepare('PRAGMA table_info(issues)').all().map((c) => c.name);
 for (const [col, def] of [['pdf_url', "TEXT NOT NULL DEFAULT ''"], ['pdf_name', "TEXT NOT NULL DEFAULT ''"],
-  ['pdf_size', 'INTEGER NOT NULL DEFAULT 0'], ['pdf_label', "TEXT NOT NULL DEFAULT ''"]]) {
+  ['pdf_size', 'INTEGER NOT NULL DEFAULT 0'], ['pdf_label', "TEXT NOT NULL DEFAULT ''"],
+  ['pdf_pages_json', "TEXT NOT NULL DEFAULT '[]'"]]) {
   if (!issueCols.includes(col)) db.exec(`ALTER TABLE issues ADD COLUMN ${col} ${def}`);
 }
 
@@ -143,7 +144,9 @@ function parseIssue(row) {
   if (!row) return null;
   let sections = [];
   try { sections = JSON.parse(row.sections_json || '[]'); } catch { sections = []; }
-  return { ...row, sections };
+  let pdf_pages = [];
+  try { pdf_pages = JSON.parse(row.pdf_pages_json || '[]'); } catch { pdf_pages = []; }
+  return { ...row, sections, pdf_pages };
 }
 
 module.exports = { db, getSettings, saveSettings, parseIssue, DEFAULT_SETTINGS };
