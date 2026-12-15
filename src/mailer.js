@@ -4,7 +4,8 @@ const path = require('path');
 const nodemailer = require('nodemailer');
 const config = require('./config');
 const { db, getSettings, parseIssue } = require('./db');
-const { renderEmail, renderText } = require('./emailTemplate');
+const { renderEmail, renderText, RECIPIENT_TOKEN } = require('./emailTemplate');
+const { escapeHtml } = require('./sanitize');
 
 const usingSmtp = Boolean(config.smtp.host);
 
@@ -101,12 +102,17 @@ function startSend(issueId, kind, userId, testAddresses = []) {
     const worker = async () => {
       while (queue.length) {
         const to = queue.shift();
+        const addr = typeof to === 'string' ? to : to.address;
         try {
-          await deliver({ ...base, to });
+          await deliver({
+            ...base, to,
+            html: base.html.split(RECIPIENT_TOKEN).join(escapeHtml(addr)),
+            text: base.text.split(RECIPIENT_TOKEN).join(addr),
+          });
           sent++;
         } catch (err) {
           failed++;
-          if (errors.length < 20) errors.push(`${typeof to === 'string' ? to : to.address}: ${err.message}`);
+          if (errors.length < 20) errors.push(`${addr}: ${err.message}`);
         }
         upd.run(sent, failed, errors.join('\n') || null, sendId);
       }

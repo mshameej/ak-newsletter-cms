@@ -141,10 +141,67 @@ function renderSection(s, theme) {
   return card(textBlock, { top });
 }
 
+const SOCIAL = [
+  ['website_url', 'website', 'Website'],
+  ['facebook_url', 'facebook', 'Facebook'],
+  ['linkedin_url', 'linkedin', 'LinkedIn'],
+  ['instagram_url', 'instagram', 'Instagram'],
+  ['x_url', 'x', 'X'],
+];
+// Placeholder the mailer swaps for each recipient's address.
+const RECIPIENT_TOKEN = '%%RECIPIENT_EMAIL%%';
+
+function footerBlock(settings, theme, { webUrl, forWeb, recipient, year }) {
+  const rule = `<tr><td class="px" style="padding:0 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="border-top:2px solid ${LINE};font-size:0;line-height:0;">&nbsp;</td></tr></table></td></tr>`;
+  const parts = [];
+  const site = abs(settings.website_url);
+
+  if (site && settings.website_label) {
+    parts.push(rule, `<tr><td class="px" align="center" style="padding:28px 24px;">
+      <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;border-collapse:separate;"><tr>
+        <td bgcolor="${theme.brand}" style="background:${theme.brand};border-radius:12px;">
+          <a href="${e(site)}" target="_blank" style="display:inline-block;padding:18px 30px;font-family:${HEAD_FONT};font-size:20px;line-height:1.3;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px;text-align:center;">${e(settings.website_label)}</a>
+        </td></tr></table>
+    </td></tr>`);
+  }
+
+  const icons = SOCIAL.filter(([key]) => abs(settings[key])).map(([key, icon, label]) =>
+    `<td style="padding:0 6px;"><a href="${e(abs(settings[key]))}" target="_blank" title="${label}"><img src="${config.publicUrl}/static/img/social-${icon}.png" width="44" height="44" alt="${label}" style="display:block;width:44px;height:44px;border:0;"></a></td>`);
+  if (icons.length) {
+    parts.push(rule, `<tr><td align="center" style="padding:30px 24px;">
+      <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr>${icons.join('')}</tr></table>
+    </td></tr>`);
+  }
+  if (parts.length) parts.push(rule);
+
+  const small = `font-family:${FONT};font-size:13px;line-height:1.7;color:${MUTED};`;
+  const link = `color:${MUTED};text-decoration:underline;`;
+  const links = [
+    forWeb ? '' : `<a href="${e(webUrl)}" target="_blank" style="${link}">View online</a>`,
+    `<a href="${e(config.publicUrl)}/newsletter" target="_blank" style="${link}">Past issues</a>`,
+    settings.contact_email ? `<a href="mailto:${e(settings.contact_email)}" style="${link}">Contact ${e(settings.from_name || 'us')}</a>` : '',
+  ].filter(Boolean).join('&nbsp;&nbsp;&nbsp;');
+  const company = [settings.company_name ? `&copy; ${e(year)} ${e(settings.company_name)}` : '', e(settings.company_address || '')]
+    .filter(Boolean).join(' &middot; ');
+  const sentTo = forWeb ? '' : (recipient === undefined ? RECIPIENT_TOKEN : e(recipient));
+
+  parts.push(`<tr><td style="padding:${parts.length ? '40px' : '8px'} 0 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td style="border-top:1px solid ${LINE};font-size:0;line-height:0;">&nbsp;</td></tr></table></td></tr>
+    <tr><td class="px" align="center" style="padding:22px 24px 8px 24px;text-align:center;${small}">
+      ${sentTo ? `<div>This email was sent to <span style="color:${INK};text-decoration:underline;">${sentTo}</span></div>` : ''}
+      ${settings.footer_text ? `<div>${e(settings.footer_text)}</div>` : ''}
+      <div>${links}</div>
+      ${company ? `<div>${company}</div>` : ''}
+    </td></tr>`);
+  return parts.join('\n');
+}
+
 /**
  * @param issue    parsed issue (with .sections)
  * @param settings site settings
- * @param opts     { forWeb: bool }  web version omits the "view in browser" bar
+ * @param opts     { forWeb: bool, recipient?: string }  web version omits the "view in browser" bar
+ *                 and the "sent to" line; without recipient the email keeps a placeholder for the mailer
  */
 function renderEmail(issue, settings, opts = {}) {
   const brand = settings.brand_color || '#A0201F';
@@ -246,17 +303,8 @@ function renderEmail(issue, settings, opts = {}) {
     ${toc}
     <!-- Stories -->
     ${issue.sections.map((s) => renderSection(s, theme)).join('\n')}
-    <!-- Footer -->
-    <tr><td class="px" align="center" style="padding:16px 32px 0 32px;text-align:center;">
-      ${logo
-        ? `<img src="${e(logo)}" height="36" alt="${e(settings.newsletter_name)}" style="display:inline-block;height:36px;width:auto;border:0;">`
-        : `<div style="font-family:${HEAD_FONT};font-size:20px;line-height:24px;font-weight:800;color:${brand};">${e(settings.newsletter_name)}</div>`}
-      <p style="margin:10px 0 12px 0;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">${e(settings.footer_text)}</p>
-      <p style="margin:0;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">
-        <a href="${e(config.publicUrl)}/newsletter" target="_blank" style="color:${brand};font-weight:600;text-decoration:none;">Past issues</a>
-        ${opts.forWeb ? '' : `&nbsp;&nbsp;·&nbsp;&nbsp;<a href="${e(webUrl)}" target="_blank" style="color:${brand};font-weight:600;text-decoration:none;">View online</a>`}
-      </p>
-    </td></tr>
+    <!-- Footer: website button, social icons, small print -->
+    ${footerBlock(settings, theme, { webUrl, forWeb: opts.forWeb, recipient: opts.recipient, year: issue.year })}
   </table>
 </td></tr>
 </table>
@@ -279,8 +327,12 @@ function renderText(issue, settings) {
     parts.push('', '----------------------------------------', s.heading || '', '', strip(s.body_html));
     if (s.cta_label && s.cta_url) parts.push(`${s.cta_label}: ${abs(s.cta_url)}`);
   }
-  parts.push('', '----------------------------------------', `Read online: ${config.publicUrl}/newsletter/${issue.slug}`, settings.footer_text);
+  if (settings.website_url) parts.push('', `${settings.website_label || 'Website'}: ${abs(settings.website_url)}`);
+  parts.push('', '----------------------------------------', `Read online: ${config.publicUrl}/newsletter/${issue.slug}`);
+  if (settings.footer_text) parts.push(settings.footer_text);
+  parts.push(`This email was sent to ${RECIPIENT_TOKEN}`);
+  if (settings.company_name) parts.push(`© ${issue.year} ${settings.company_name}${settings.company_address ? ' · ' + settings.company_address : ''}`);
   return parts.join('\n');
 }
 
-module.exports = { renderEmail, renderText };
+module.exports = { renderEmail, renderText, RECIPIENT_TOKEN };

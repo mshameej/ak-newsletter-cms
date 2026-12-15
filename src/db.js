@@ -73,7 +73,16 @@ const DEFAULT_SETTINGS = {
   logo_url: '/static/img/ak-logo.png',
   from_name: 'AK Communications',
   reply_to: '',
-  footer_text: 'This newsletter is sent to all employees. For questions or story ideas, contact AK Communications.',
+  footer_text: '',
+  website_label: 'Visit our website and discover our brands',
+  website_url: 'https://www.ak.com.sa',
+  facebook_url: '',
+  linkedin_url: '',
+  instagram_url: '',
+  x_url: '',
+  contact_email: '',
+  company_name: 'Al Abdul Karim',
+  company_address: '',
   distribution_mode: 'list', // 'list' = one email to an all-staff distribution list; 'recipients' = individual emails to the recipient table
   distribution_list: 'all-employees@example.com',
 };

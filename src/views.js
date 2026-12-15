@@ -275,7 +275,15 @@ function settingsPage({ user, csrf, flash, settings, usingSmtp, config }) {
     <div class="row">${f('brand_color', 'Main colour (buttons, cover, highlights)', 'type="color"')}${f('accent_color', 'Accent colour (gold details)', 'type="color"')}</div>
     <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo (shown on the white strip at the top of the cover; the full-colour logo works best)', 'id="logo_url"')}
       <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt=""></div>
-    <label>Footer text<textarea name="footer_text" rows="3">${e(settings.footer_text)}</textarea></label>
+  </div>
+  <div class="card"><h2>Footer</h2>
+    <div class="row">${f('website_label', 'Website button text')}<span class="grow">${f('website_url', 'Website address', 'placeholder="https://…"')}</span></div>
+    <p class="muted small">Social icons appear only for the links you fill in.</p>
+    <div class="row">${f('facebook_url', 'Facebook', 'placeholder="https://facebook.com/…"')}${f('linkedin_url', 'LinkedIn', 'placeholder="https://linkedin.com/company/…"')}</div>
+    <div class="row">${f('instagram_url', 'Instagram', 'placeholder="https://instagram.com/…"')}${f('x_url', 'X (Twitter)', 'placeholder="https://x.com/…"')}</div>
+    <div class="row">${f('contact_email', 'Contact email (adds a "Contact" link)', 'type="email"')}${f('company_name', 'Company name (shown as © year name)')}</div>
+    ${f('company_address', 'Company address (optional)')}
+    <label>Extra footer note (optional)<textarea name="footer_text" rows="2">${e(settings.footer_text)}</textarea></label>
   </div>
   <div class="card"><h2>Delivery</h2>
     ${f('from_name', 'Sender name')}

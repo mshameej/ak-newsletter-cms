@@ -169,7 +169,7 @@ app.post('/issues/:id', auth, (req, res) => {
 app.get('/issues/:id/preview', auth, (req, res) => {
   const issue = loadIssue(req.params.id);
   if (!issue) return res.status(404).send('Not found');
-  res.send(renderEmail(issue, getSettings()));
+  res.send(renderEmail(issue, getSettings(), { recipient: req.user.email }));
 });
 
 app.post('/issues/:id/status', auth, (req, res) => {
@@ -295,6 +295,8 @@ app.post('/admin/settings', auth, role('admin'), (req, res) => {
   const b = { ...req.body };
   delete b._csrf;
   b.logo_url = safeUrl(b.logo_url);
+  for (const k of ['website_url', 'facebook_url', 'linkedin_url', 'instagram_url', 'x_url']) if (b[k] !== undefined) b[k] = safeUrl(b[k]);
+  if (b.contact_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.contact_email)) delete b.contact_email;
   if (!/^#[0-9a-f]{6}$/i.test(b.brand_color || '')) delete b.brand_color;
   if (!/^#[0-9a-f]{6}$/i.test(b.accent_color || '')) delete b.accent_color;
   if (!['list', 'recipients'].includes(b.distribution_mode)) delete b.distribution_mode;
