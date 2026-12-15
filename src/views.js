@@ -30,7 +30,7 @@ function layout({ title, user, csrf, flash, body, wide = false }) {
 ${user ? `<header class="topbar"><div class="topbar-inner">
   <a class="brand" href="/"><img src="${LOGO}" alt="AK" class="brand-logo"><span>Newsletter CMS</span></a>
   <nav>
-    <a href="/">Issues</a>
+    <a href="/">Content</a>
     <a href="/newsletter" target="_blank">Archive ↗</a>
     ${can.admin(user) ? '<a href="/admin/recipients">Recipients</a><a href="/admin/users">Users</a><a href="/admin/settings">Settings</a>' : ''}
   </nav>
@@ -44,6 +44,11 @@ ${body}
 </body></html>`;
 }
 
+// "2026-12-15 07:01:17" (UTC) -> "15 Dec, 07:01"
+const shortDate = (d) => {
+  const t = new Date(String(d).replace(' ', 'T') + 'Z');
+  return Number.isNaN(t.getTime()) ? d : t.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+};
 const hidden = (csrf) => `<input type="hidden" name="_csrf" value="${e(csrf)}">`;
 const statusPill = (s) => `<span class="status ${s}">${STATUS_LABEL[s]}</span>`;
 
@@ -181,7 +186,7 @@ function issuePage({ user, csrf, flash, issue, sends, settings, usingSmtp, recip
     ? `${recipientCount} active recipient(s) from the recipient list, one email each`
     : `the distribution list <strong>${e(settings.distribution_list)}</strong>`;
   const sendRows = sends.map((s) => `<tr data-send="${s.id}" data-status="${s.status}">
-    <td>${e(s.created_at)} UTC</td><td>${s.kind === 'test' ? 'Test' : '<strong>Publish</strong>'}</td>
+    <td class="nowrap">${e(shortDate(s.created_at))}</td><td>${s.kind === 'test' ? 'Test' : '<strong>Publish</strong>'}</td>
     <td>${e(s.sent_by_name || '')}</td><td class="s-status">${e(s.status)}</td>
     <td class="s-count">${s.sent}/${s.total}${s.failed ? ` <span class="err">(${s.failed} failed)</span>` : ''}</td>
     <td>${s.error ? `<details><summary>Errors</summary><pre>${e(s.error)}</pre></details>` : ''}</td></tr>`).join('');
