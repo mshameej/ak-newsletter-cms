@@ -68,8 +68,8 @@ CREATE TABLE IF NOT EXISTS settings (
 const DEFAULT_SETTINGS = {
   newsletter_name: 'AK',
   tagline: 'News and stories from across the company',
-  brand_color: '#003057',
-  accent_color: '#007C89',
+  brand_color: '#1B2A4A',
+  accent_color: '#F25C3B',
   logo_url: '',
   from_name: 'AK Communications',
   reply_to: '',

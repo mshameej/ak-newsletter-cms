@@ -76,10 +76,10 @@ public/js/editor.js     the issue editor (stories, rich text, image upload)
 
 ## Design
 
-The email follows the style of the company's existing Mailchimp newsletter: white single
-column (600px), a grey top bar listing the stories with a "View this email in your browser"
-link, the logo centred between two navy rules, centred navy headings in Source Sans Pro
-(falls back to Helvetica/Arial, e.g. in Outlook for Windows), full-width photos, 18px body
-text, rounded navy buttons, and grey dividers between stories. Upload the logo and adjust
-the colours in **Settings** (defaults: navy `#003057`, teal `#007C89`). Layout changes go in
-`src/emailTemplate.js`.
+The email uses a "magazine card" layout: a dark cover with the issue title over the cover
+photo, a numbered "In this issue" list, and each story in its own rounded card on a soft grey
+page. Story layouts: Standard (photo on top), Image beside text, Highlight (dark card) and Quote.
+Headings use Poppins (falls back to Segoe UI/Arial, e.g. in Outlook for Windows, where rounded
+corners and the cover gradient also show as square corners and a solid colour).
+Upload the logo and adjust the colours in **Settings** (defaults: midnight `#1B2A4A`, coral
+`#F25C3B`). Layout changes go in `src/emailTemplate.js`.

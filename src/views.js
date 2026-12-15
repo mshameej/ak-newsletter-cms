@@ -117,10 +117,11 @@ function editorPage({ user, csrf, flash, issue }) {
         </div>
         <div class="card small">
           <h3>Story layouts</h3>
-          <p><strong>Standard</strong> – full-width image above the text.</p>
-          <p><strong>Image beside text</strong> – compact; stacks on mobile.</p>
-          <p><strong>Highlight box</strong> – shaded panel for announcements, reminders or key numbers.</p>
-          <p>Each story gets a centred heading in the brand colour and a divider above it, like the reference newsletter.</p>
+          <p><strong>Standard</strong> – a card with a full-width photo on top.</p>
+          <p><strong>Image beside text</strong> – compact card; stacks on mobile.</p>
+          <p><strong>Highlight</strong> – dark card in the brand colour for big news, reminders or key numbers.</p>
+          <p><strong>Quote</strong> – a pull quote. Text = the quote, Heading = the person's name, Label = their role, Image = optional headshot.</p>
+          <p>Stories with a heading are listed automatically under "In this issue".</p>
         </div>
       </aside>
     </div>
@@ -129,7 +130,7 @@ function editorPage({ user, csrf, flash, issue }) {
     <div class="section-card">
       <div class="section-tools">
         <span class="handle">Story <span class="num"></span></span>
-        <select class="s-layout"><option value="standard">Standard</option><option value="side">Image beside text</option><option value="highlight">Highlight box</option></select>
+        <select class="s-layout"><option value="standard">Standard</option><option value="side">Image beside text</option><option value="highlight">Highlight (dark card)</option><option value="quote">Quote</option></select>
         <button type="button" class="btn small s-up" title="Move up">↑</button>
         <button type="button" class="btn small s-down" title="Move down">↓</button>
         <button type="button" class="btn small danger s-del">Remove</button>
@@ -272,7 +273,7 @@ function settingsPage({ user, csrf, flash, settings, usingSmtp, config }) {
     ${f('newsletter_name', 'Newsletter name', 'required')}
     ${f('tagline', 'Tagline')}
     <div class="row">${f('brand_color', 'Brand colour', 'type="color"')}${f('accent_color', 'Accent colour', 'type="color"')}</div>
-    <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo (shown centred between the two rules; a wide PNG on white or transparent works best)', 'id="logo_url"')}
+    <div class="image-field" data-target="logo_url">${f('logo_url', 'Logo (shown on the dark cover; a white or light logo on a transparent PNG works best)', 'id="logo_url"')}
       <input type="file" accept="image/*" class="uploader"> <img class="thumb" alt=""></div>
     <label>Footer text<textarea name="footer_text" rows="3">${e(settings.footer_text)}</textarea></label>
   </div>

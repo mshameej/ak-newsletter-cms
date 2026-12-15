@@ -118,6 +118,7 @@ app.post('/issues', auth, (req, res) => {
     { layout: 'standard', kicker: 'Business update', heading: '', body_html: '' },
     { layout: 'side', kicker: 'People', heading: '', body_html: '' },
     { layout: 'highlight', kicker: 'Reminder', heading: '', body_html: '' },
+    { layout: 'quote', kicker: '', heading: '', body_html: '' },
   ];
   const r = db.prepare(`INSERT INTO issues (year, quarter, slug, title, sections_json, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(year, quarter, slug, title, JSON.stringify(starter), req.user.id, req.user.id);
@@ -148,7 +149,7 @@ app.post('/issues/:id', auth, (req, res) => {
   try { p = JSON.parse(req.body.payload || '{}'); } catch { return res.status(400).send('Bad payload'); }
   const str = (v, n) => String(v ?? '').trim().slice(0, n);
   const sections = (Array.isArray(p.sections) ? p.sections : []).slice(0, 30).map((s) => ({
-    layout: ['standard', 'side', 'highlight'].includes(s.layout) ? s.layout : 'standard',
+    layout: ['standard', 'side', 'highlight', 'quote'].includes(s.layout) ? s.layout : 'standard',
     kicker: str(s.kicker, 40),
     heading: str(s.heading, 200),
     image: safeUrl(s.image),
