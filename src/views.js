@@ -77,19 +77,20 @@ function dashboard({ user, csrf, flash, issues, settings }) {
     <td class="right">${can.edit(user, i) ? `<a class="btn small" href="/issues/${i.id}/edit">Edit</a>` : ''} <a class="btn small" href="/issues/${i.id}">Open</a></td>
   </tr>`).join('');
   return layout({ title: 'Issues', user, csrf, flash, body: `
-  <div class="page-head"><h1>${e(settings.newsletter_name)} — quarterly issues</h1></div>
+  <div class="page-head"><h1>${e(settings.newsletter_name)} — quarterly content</h1></div>
   <div class="card">
-    <h2>Start a new quarterly issue</h2>
-    <form method="post" action="/issues" class="row">${hidden(csrf)}
+    <h2>Create quarterly content</h2>
+    <form method="post" action="/issues" enctype="multipart/form-data" class="row">${hidden(csrf)}
       <label>Quarter<select name="quarter">${[1, 2, 3, 4].map((q) => `<option value="${q}" ${q === curQ ? 'selected' : ''}>Q${q}</option>`).join('')}</select></label>
       <label>Year<select name="year">${years.map((y) => `<option ${y === now.getFullYear() ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
       <label class="grow">Working title<input name="title" placeholder="e.g. A record quarter for our teams" required></label>
-      <button class="btn primary">Create issue</button>
+      <label>PDF document <span class="muted">(optional, max 25 MB)</span><input type="file" name="pdf" accept="application/pdf,.pdf" class="file-input"></label>
+      <button class="btn primary">Create content</button>
     </form>
   </div>
   <div class="card">
     <table class="table"><thead><tr><th>Quarter</th><th>Title</th><th>Status</th><th>Last updated</th><th>Published</th><th></th></tr></thead>
-    <tbody>${rows || '<tr><td colspan="6" class="muted">No issues yet. Create the first one above.</td></tr>'}</tbody></table>
+    <tbody>${rows || '<tr><td colspan="6" class="muted">No content yet. Create the first one above.</td></tr>'}</tbody></table>
   </div>` });
 }
 
@@ -97,6 +98,7 @@ function editorPage({ user, csrf, flash, issue }) {
   const data = {
     title: issue.title, subtitle: issue.subtitle, hero_image: issue.hero_image,
     intro_html: issue.intro_html, sections: issue.sections,
+    pdf_url: issue.pdf_url, pdf_name: issue.pdf_name, pdf_size: issue.pdf_size, pdf_label: issue.pdf_label,
   };
   return layout({ title: `Edit Q${issue.quarter} ${issue.year}`, user, csrf, flash, wide: true, body: `
   <div class="page-head">
@@ -117,6 +119,15 @@ function editorPage({ user, csrf, flash, issue }) {
           </div>
           <label>Introduction / message from leadership</label>
           <div class="rte" id="f-intro"></div>
+        </div>
+        <div class="card">
+          <h2>PDF document <span class="muted small">(optional)</span></h2>
+          <p class="muted small">Employees get a "View PDF" card in the email that opens the document. The PDF is linked, not attached, so the email stays small.</p>
+          <div id="pdf-current" class="pdf-current"></div>
+          <div class="row">
+            <label>Upload or replace PDF<input type="file" id="pdf-file" accept="application/pdf,.pdf" class="file-input"></label>
+            <label class="grow">Button text<input id="pdf-label" maxlength="60" placeholder="View the full document"></label>
+          </div>
         </div>
         <div class="card">
           <div class="page-head"><h2>Stories</h2>

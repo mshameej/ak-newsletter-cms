@@ -197,13 +197,45 @@ function footerBlock(settings, theme, { webUrl, forWeb, recipient, year }) {
   return parts.join('\n');
 }
 
+// Stories left completely empty (e.g. the starter placeholders) are not shown.
+function hasContent(s) {
+  const text = String(s.body_html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+  return Boolean((s.heading || '').trim() || text || s.image);
+}
+
+function formatSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (!n) return '';
+  return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+// The uploaded PDF, shown as a card with a button that opens it (linked, never attached).
+function pdfCard(issue, theme) {
+  const url = abs(issue.pdf_url);
+  if (!url) return '';
+  const meta = ['PDF', formatSize(issue.pdf_size)].filter(Boolean).join(' · ');
+  return card(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td width="52" valign="middle" style="padding:0 18px 0 0;">
+        <img src="${config.publicUrl}/static/img/pdf-icon.png" width="48" height="56" alt="PDF" style="display:block;width:48px;height:56px;border:0;">
+      </td>
+      <td valign="middle">
+        <div style="font-family:${FONT};font-size:12px;line-height:16px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:${theme.brand};">Document</div>
+        <div style="margin:2px 0 2px 0;font-family:${HEAD_FONT};font-size:17px;line-height:1.35;font-weight:700;color:${INK};word-break:break-word;">${e(issue.pdf_name || 'Document.pdf')}</div>
+        <div style="font-family:${FONT};font-size:13px;line-height:18px;color:${MUTED};">${e(meta)}</div>
+      </td>
+    </tr></table>
+    ${button(issue.pdf_label || 'View the full document', url, theme.brand)}`,
+  { pad: '24px 28px 26px 28px', border: theme.accent });
+}
+
 /**
  * @param issue    parsed issue (with .sections)
  * @param settings site settings
  * @param opts     { forWeb: bool, recipient?: string }  web version omits the "view in browser" bar
  *                 and the "sent to" line; without recipient the email keeps a placeholder for the mailer
  */
-function renderEmail(issue, settings, opts = {}) {
+function renderEmail(issueIn, settings, opts = {}) {
+  const issue = { ...issueIn, sections: (issueIn.sections || []).filter(hasContent) };
   const brand = settings.brand_color || '#A0201F';
   const accent = settings.accent_color || '#C9A46B';
   // brand: buttons, links, labels, dark cards. accent: decorative gold details.
@@ -299,7 +331,8 @@ function renderEmail(issue, settings, opts = {}) {
       </table>
     </td></tr>
     <!-- Introduction -->
-    ${issue.intro_html ? card(inlineRich(issue.intro_html, theme, { size: 17 }), { pad: '26px 32px 14px 32px' }) : ''}
+    ${hasContent({ body_html: issue.intro_html }) ? card(inlineRich(issue.intro_html, theme, { size: 17 }), { pad: '26px 32px 14px 32px' }) : ''}
+    ${pdfCard(issue, theme)}
     ${toc}
     <!-- Stories -->
     ${issue.sections.map((s) => renderSection(s, theme)).join('\n')}
@@ -323,7 +356,8 @@ function renderText(issue, settings) {
     '',
     strip(issue.intro_html),
   ];
-  for (const s of issue.sections) {
+  if (issue.pdf_url) parts.push('', `${issue.pdf_label || 'View the full document'} (PDF): ${abs(issue.pdf_url)}`);
+  for (const s of (issue.sections || []).filter(hasContent)) {
     parts.push('', '----------------------------------------', s.heading || '', '', strip(s.body_html));
     if (s.cta_label && s.cta_url) parts.push(`${s.cta_label}: ${abs(s.cta_url)}`);
   }

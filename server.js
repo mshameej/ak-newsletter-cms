@@ -1,5 +1,6 @@
 'use strict';
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
@@ -47,7 +48,7 @@ const flash = (req, type, msg) => { req.session.flash = { type, msg }; };
 app.use((req, res, next) => {
   if (req.method !== 'POST') return next();
   // Multipart bodies are only accepted on the upload routes, which check the token after multer parses it.
-  if (req.is('multipart/form-data')) return ['/api/upload', '/admin/recipients/import'].includes(req.path) ? next() : res.status(400).send('Bad request');
+  if (req.is('multipart/form-data')) return ['/api/upload', '/api/upload-pdf', '/admin/recipients/import', '/issues'].includes(req.path) ? next() : res.status(400).send('Bad request');
   return checkCsrf(req, res, next);
 });
 function checkCsrf(req, res, next) {
@@ -75,6 +76,23 @@ const upload = multer({
   // SVG is excluded on purpose: it can carry script and most email clients don't render it.
   fileFilter: (req, file, cb) => cb(null, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.mimetype)),
 });
+// PDF documents are linked from the email (not attached), so they are stored with the uploads.
+const pdfUpload = multer({
+  storage: multer.diskStorage({
+    destination: config.uploadDir,
+    filename: (req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.pdf`),
+  }),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => cb(null, file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname)),
+});
+// Keep only real PDFs (checks the file signature, not just the name).
+function acceptPdf(file) {
+  if (!file) return null;
+  const fd = fs.openSync(file.path, 'r'); const head = Buffer.alloc(5); fs.readSync(fd, head, 0, 5, 0); fs.closeSync(fd);
+  if (head.toString() !== '%PDF-') { fs.unlinkSync(file.path); return null; }
+  const name = path.basename(file.originalname).replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document.pdf';
+  return { url: `/uploads/${file.filename}`, name, size: file.size };
+}
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 // ---- auth ------------------------------------------------------------------
@@ -108,12 +126,18 @@ app.get('/', auth, (req, res) => {
   res.page(V.dashboard, { issues, settings: getSettings() });
 });
 
-app.post('/issues', auth, (req, res) => {
+app.post('/issues', auth, (req, res, next) => pdfUpload.single('pdf')(req, res, (err) => {
+  if (err) { flash(req, 'error', err.code === 'LIMIT_FILE_SIZE' ? 'The PDF must be under 25 MB.' : 'Upload failed.'); return res.redirect('/'); }
+  next();
+}), checkCsrf, (req, res) => {
+  const pdf = acceptPdf(req.file);
+  if (req.file && !pdf) { flash(req, 'error', 'That file is not a valid PDF.'); return res.redirect('/'); }
   const year = Number(req.body.year), quarter = Number(req.body.quarter);
   const title = String(req.body.title || '').trim().slice(0, 200);
-  if (!year || !(quarter >= 1 && quarter <= 4) || !title) { flash(req, 'error', 'Choose a quarter, year and title.'); return res.redirect('/'); }
+  const dropPdf = () => { if (pdf) fs.unlink(path.join(config.uploadDir, path.basename(pdf.url)), () => {}); };
+  if (!year || !(quarter >= 1 && quarter <= 4) || !title) { dropPdf(); flash(req, 'error', 'Choose a quarter, year and title.'); return res.redirect('/'); }
   const existing = db.prepare('SELECT id FROM issues WHERE year = ? AND quarter = ?').get(year, quarter);
-  if (existing) { flash(req, 'error', `Q${quarter} ${year} already has an issue — opened it for you.`); return res.redirect(`/issues/${existing.id}`); }
+  if (existing) { dropPdf(); flash(req, 'error', `Q${quarter} ${year} already has content — opened it for you. Add the PDF in the editor.`); return res.redirect(`/issues/${existing.id}`); }
   const slug = `${year}-q${quarter}`;
   const starter = [
     { layout: 'standard', kicker: 'Business update', heading: '', body_html: '' },
@@ -121,8 +145,11 @@ app.post('/issues', auth, (req, res) => {
     { layout: 'highlight', kicker: 'Reminder', heading: '', body_html: '' },
     { layout: 'quote', kicker: '', heading: '', body_html: '' },
   ];
-  const r = db.prepare(`INSERT INTO issues (year, quarter, slug, title, sections_json, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .run(year, quarter, slug, title, JSON.stringify(starter), req.user.id, req.user.id);
+  const r = db.prepare(`INSERT INTO issues (year, quarter, slug, title, sections_json, created_by, updated_by, pdf_url, pdf_name, pdf_size, pdf_label)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(year, quarter, slug, title, JSON.stringify(starter), req.user.id, req.user.id,
+      pdf ? pdf.url : '', pdf ? pdf.name : '', pdf ? pdf.size : 0, pdf ? 'View the full document' : '');
+  if (pdf) flash(req, 'ok', `Content created with the PDF "${pdf.name}". Add stories below, or publish with just the PDF.`);
   res.redirect(`/issues/${r.lastInsertRowid}/edit`);
 });
 
@@ -159,9 +186,13 @@ app.post('/issues/:id', auth, (req, res) => {
     cta_label: str(s.cta_label, 40),
     cta_url: safeUrl(s.cta_url),
   }));
+  // A PDF must be one uploaded to this portal; anything else is dropped.
+  const pdfUrl = /^\/uploads\/[\w-]+\.pdf$/.test(p.pdf_url || '') ? p.pdf_url : '';
   db.prepare(`UPDATE issues SET title = ?, subtitle = ?, hero_image = ?, intro_html = ?, sections_json = ?,
-    updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
-    .run(str(p.title, 200) || issue.title, str(p.subtitle, 300), safeUrl(p.hero_image), cleanRich(p.intro_html), JSON.stringify(sections), req.user.id, issue.id);
+    pdf_url = ?, pdf_name = ?, pdf_size = ?, pdf_label = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
+    .run(str(p.title, 200) || issue.title, str(p.subtitle, 300), safeUrl(p.hero_image), cleanRich(p.intro_html), JSON.stringify(sections),
+      pdfUrl, pdfUrl ? str(p.pdf_name, 120) || 'document.pdf' : '', pdfUrl ? Math.max(0, Number(p.pdf_size) || 0) : 0,
+      pdfUrl ? str(p.pdf_label, 60) || 'View the full document' : '', req.user.id, issue.id);
   if (req.body.next === 'preview') return res.redirect(`/issues/${issue.id}`);
   flash(req, 'ok', 'Saved.');
   res.redirect(`/issues/${issue.id}/edit`);
@@ -221,6 +252,15 @@ app.post('/issues/:id/resend', auth, role('admin', 'publisher'), (req, res) => p
 
 app.get('/issues/:id/sends.json', auth, (req, res) => {
   res.json(db.prepare('SELECT id, status, total, sent, failed FROM sends WHERE issue_id = ? ORDER BY id DESC LIMIT 50').all(req.params.id));
+});
+
+app.post('/api/upload-pdf', auth, (req, res, next) => pdfUpload.single('file')(req, res, (err) => {
+  if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The PDF must be under 25 MB.' : 'Upload failed.' });
+  next();
+}), checkCsrf, (req, res) => {
+  const pdf = acceptPdf(req.file);
+  if (!pdf) return res.status(400).json({ error: 'Upload a PDF file under 25 MB.' });
+  res.json(pdf);
 });
 
 app.post('/api/upload', auth, upload.single('file'), checkCsrf, (req, res) => {

@@ -65,6 +65,13 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `);
 
+// Columns added after the first release: add them to existing databases.
+const issueCols = db.prepare('PRAGMA table_info(issues)').all().map((c) => c.name);
+for (const [col, def] of [['pdf_url', "TEXT NOT NULL DEFAULT ''"], ['pdf_name', "TEXT NOT NULL DEFAULT ''"],
+  ['pdf_size', 'INTEGER NOT NULL DEFAULT 0'], ['pdf_label', "TEXT NOT NULL DEFAULT ''"]]) {
+  if (!issueCols.includes(col)) db.exec(`ALTER TABLE issues ADD COLUMN ${col} ${def}`);
+}
+
 const DEFAULT_SETTINGS = {
   newsletter_name: 'AK',
   tagline: 'Our people. Our stories.',
