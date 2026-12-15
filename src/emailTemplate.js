@@ -193,7 +193,7 @@ function renderEmail(issue, settings, opts = {}) {
     .px{padding-left:12px !important;padding-right:12px !important;}
     .cover{padding:26px 22px 0 22px !important;}
     .cover-top{padding:14px 18px !important;}
-    .cover-top img{height:38px !important;}
+    .cover-top img{height:54px !important;max-width:230px !important;}
     .card-pad{padding:22px 20px 24px 20px !important;}
     .stack{display:block !important;width:100% !important;padding:0 0 18px 0 !important;}
     .stack img{max-width:100% !important;}
@@ -216,11 +216,11 @@ function renderEmail(issue, settings, opts = {}) {
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${brand}"
         style="background:${theme.brandDark};background-image:linear-gradient(150deg, ${brand} 0%, ${theme.brandDark} 100%);border-radius:20px;border-collapse:separate;overflow:hidden;">
         <!-- Logo strip (white, so a full-colour logo stays legible) -->
-        <tr><td bgcolor="#ffffff" class="cover-top" style="background:#ffffff;padding:18px 28px;">
+        <tr><td bgcolor="#ffffff" class="cover-top" style="background:#ffffff;padding:20px 28px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
             <td valign="middle">
               ${logo
-                ? `<img src="${e(logo)}" height="48" alt="${e(settings.newsletter_name)}" style="display:block;height:48px;width:auto;max-width:240px;border:0;">`
+                ? `<img src="${e(logo)}" height="68" alt="${e(settings.newsletter_name)}" style="display:block;height:68px;width:auto;max-width:300px;border:0;">`
                 : `<span style="font-family:${HEAD_FONT};font-size:28px;line-height:34px;font-weight:800;letter-spacing:-0.5px;color:${brand};">${e(settings.newsletter_name)}</span>`}
             </td>
             <td valign="middle" align="right">
